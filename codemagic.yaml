@@ -1,0 +1,53 @@
+# ZİRV — Codemagic iOS derleme ve TestFlight yükleme
+# Gereken Codemagic ayarları (Team settings):
+#   1) Integrations > Developer Portal: App Store Connect API anahtarı, adı "ZIRV ASC"
+#   2) Environment variables > grup "zirv_supabase":
+#        SUPABASE_URL       = https://<proje>.supabase.co
+#        SUPABASE_ANON_KEY  = <anon public key>
+workflows:
+  ios-release:
+    name: ZİRV iOS Release
+    max_build_duration: 60
+    instance_type: mac_mini_m2
+    integrations:
+      app_store_connect: ZIRV ASC
+    environment:
+      groups:
+        - zirv_supabase
+      ios_signing:
+        distribution_type: app_store
+        bundle_identifier: com.aligorithm.zirv
+      vars:
+        APP_STORE_APPLE_ID: "" # App Store Connect'teki uygulama Apple ID'si (opsiyonel)
+      flutter: stable
+      xcode: latest
+      cocoapods: default
+    triggering:
+      events:
+        - push
+      branch_patterns:
+        - pattern: main
+          include: true
+    scripts:
+      - name: Paketleri yükle
+        script: flutter pub get
+      - name: Pod kurulumu
+        script: find . -name "Podfile" -execdir pod install \;
+      - name: İmzalama profilini uygula
+        script: xcode-project use-profiles
+      - name: IPA derle
+        script: |
+          BUILD_NUMBER=$(($(app-store-connect get-latest-testflight-build-number "$APP_STORE_APPLE_ID" 2>/dev/null || echo 0) + 1))
+          flutter build ipa --release \
+            --build-number=$BUILD_NUMBER \
+            --dart-define=SUPABASE_URL=$SUPABASE_URL \
+            --dart-define=SUPABASE_ANON_KEY=$SUPABASE_ANON_KEY \
+            --export-options-plist=/Users/builder/export_options.plist
+    artifacts:
+      - build/ios/ipa/*.ipa
+      - /tmp/xcodebuild_logs/*.log
+    publishing:
+      app_store_connect:
+        auth: integration
+        submit_to_testflight: true
+        submit_to_app_store: false

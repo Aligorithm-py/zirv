@@ -1,0 +1,39 @@
+import 'package:flutter/material.dart';
+import 'app_theme.dart';
+import 'notification_service.dart';
+import 'welcome_screen.dart';
+
+final AppThemeController appThemeController = AppThemeController();
+
+void main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  try {
+    await NotificationService.init();
+  } catch (_) {
+    // Web gibi desteklenmeyen platformlarda bildirimler sessizce atlanır.
+  }
+  runApp(const BecomeApp());
+}
+
+typedef ZirvApp = BecomeApp;
+
+class BecomeApp extends StatelessWidget {
+  const BecomeApp({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedBuilder(
+      animation: appThemeController,
+      builder: (context, _) {
+        return MaterialApp(
+          debugShowCheckedModeBanner: false,
+          title: 'ZİRV',
+          theme: buildLightTheme(),
+          darkTheme: buildDarkTheme(),
+          themeMode: appThemeController.themeMode,
+          home: const WelcomeScreen(),
+        );
+      },
+    );
+  }
+}

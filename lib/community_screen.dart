@@ -1,0 +1,827 @@
+import 'package:flutter/material.dart';
+import 'package:google_fonts/google_fonts.dart';
+import 'app_strings.dart';
+import 'app_theme.dart';
+import 'sample_banner.dart';
+
+class CommunityPost {
+  final String id;
+  final String author;
+  final String handle;
+  final String goalTagTr;
+  final String goalTagEn;
+  final String contentTr;
+  final String contentEn;
+  final String timeAgoTr;
+  final String timeAgoEn;
+  final int streak;
+  final int xp;
+  int cheers;
+  bool isCheered;
+  final List<CommunityComment> comments;
+  final bool isCurrentUser;
+
+  CommunityPost({
+    required this.id,
+    required this.author,
+    required this.handle,
+    required this.goalTagTr,
+    required this.goalTagEn,
+    required this.contentTr,
+    required this.contentEn,
+    required this.timeAgoTr,
+    required this.timeAgoEn,
+    required this.streak,
+    required this.xp,
+    this.cheers = 0,
+    this.isCheered = false,
+    List<CommunityComment>? comments,
+    this.isCurrentUser = false,
+  }) : comments = comments ?? [];
+}
+
+class CommunityComment {
+  final String author;
+  final String text;
+  final String timeAgo;
+
+  const CommunityComment({
+    required this.author,
+    required this.text,
+    required this.timeAgo,
+  });
+}
+
+class CommunityScreen extends StatefulWidget {
+  final AppLanguage language;
+  final VoidCallback? onToggleLanguage;
+  final int? currentUserXp;
+  final int? currentUserStreak;
+  final String? currentUserName;
+
+  const CommunityScreen({
+    super.key,
+    required this.language,
+    this.onToggleLanguage,
+    this.currentUserXp = 0,
+    this.currentUserStreak = 0,
+    this.currentUserName = 'Sen',
+  });
+
+  @override
+  State<CommunityScreen> createState() => _CommunityScreenState();
+}
+
+class _CommunityScreenState extends State<CommunityScreen> {
+  int _selectedFilterIndex = 0;
+
+  late List<CommunityPost> _posts;
+
+  @override
+  void initState() {
+    super.initState();
+    _initPosts();
+  }
+
+  void _initPosts() {
+    _posts = [
+      CommunityPost(
+        id: 'p1',
+        author: 'Zeynep Kaya',
+        handle: '@zeynep_focus',
+        goalTagTr: 'Hedefim',
+        goalTagEn: 'My Goal',
+        contentTr:
+            '3 aylık İngilizce ve teknik okuma hedefimin ilk ayını bitirdim. Bugün de 45 dk kesintisiz odak seansımı tamamladım, ritim oturmaya başladı.',
+        contentEn:
+            'Finished the first month of my 3-month English & technical reading goal. Completed today\'s 45-min focus block and the rhythm is locking in.',
+        timeAgoTr: '14 dk önce',
+        timeAgoEn: '14m ago',
+        streak: 12,
+        xp: 840,
+        cheers: 24,
+        comments: [
+          const CommunityComment(
+            author: 'Emre Y.',
+            text: '12 gün seri harika, bu tempoyu bozmadan devam!',
+            timeAgo: '9m',
+          ),
+        ],
+      ),
+      CommunityPost(
+        id: 'p2',
+        author: 'Emre Yılmaz',
+        handle: '@emrey_dev',
+        goalTagTr: 'Seri & XP',
+        goalTagEn: 'Streak & XP',
+        contentTr:
+            'Erken kalkıp sabah rutinini aksatmamak zor ama görevler tamamlandıkça seri sayacını görmek acayip motive ediyor. Hedef: 30 gün seri.',
+        contentEn:
+            'Keeping up the morning routine isn\'t easy, but seeing the streak climb as tasks get done is super motivating. Target: 30-day streak.',
+        timeAgoTr: '42 dk önce',
+        timeAgoEn: '42m ago',
+        streak: 9,
+        xp: 620,
+        cheers: 18,
+        comments: [],
+      ),
+      CommunityPost(
+        id: 'p3',
+        author: 'Defne Arslan',
+        handle: '@defne_reads',
+        goalTagTr: 'Odak',
+        goalTagEn: 'Focus',
+        contentTr:
+            'Telefonu başka odaya bırakıp 20 sayfa kitap + 1 saat proje çalışması yaptım. Küçük adımlarla büyük hedeflere yaklaşmak çok net hissediliyor.',
+        contentEn:
+            'Left my phone in another room and did 20 pages of reading + 1 hour of project work. Getting closer to big goals with small steps feels real.',
+        timeAgoTr: '2 sa önce',
+        timeAgoEn: '2h ago',
+        streak: 6,
+        xp: 410,
+        cheers: 31,
+        comments: [
+          const CommunityComment(
+            author: 'Zeynep K.',
+            text: 'Telefonu uzaklaştırmak odaklanmada en etkili hamle.',
+            timeAgo: '1h',
+          ),
+        ],
+      ),
+    ];
+  }
+
+  List<CommunityPost> get _filteredPosts {
+    if (_selectedFilterIndex == 0) return _posts;
+    final tagFilter = _selectedFilterIndex == 1
+        ? 'Hedefim'
+        : (_selectedFilterIndex == 2 ? 'Seri & XP' : 'Odak');
+    return _posts.where((p) => p.goalTagTr == tagFilter).toList();
+  }
+
+  void _openCreatePostSheet(bool isTr, BecomePalette palette) {
+    final controller = TextEditingController();
+    int selectedTagIdx = 0;
+    final tagsTr = ['Hedefim', 'Seri & XP', 'Odak'];
+    final tagsEn = ['My Goal', 'Streak & XP', 'Focus'];
+
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: palette.surface,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (sheetContext) {
+        return StatefulBuilder(
+          builder: (context, setModalState) {
+            final sheetPalette = BecomePalette.of(context);
+            final bottomInset = MediaQuery.of(context).viewInsets.bottom;
+            return Padding(
+              padding: EdgeInsets.fromLTRB(20, 20, 20, bottomInset + 20),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Text(
+                        isTr ? 'Hedef Paylaşımı Yap' : 'Share Your Goal Update',
+                        style: GoogleFonts.plusJakartaSans(
+                          fontSize: 17,
+                          fontWeight: FontWeight.w800,
+                          color: sheetPalette.textPrimary,
+                        ),
+                      ),
+                      IconButton(
+                        onPressed: () => Navigator.pop(sheetContext),
+                        icon: Icon(
+                          Icons.close_rounded,
+                          color: sheetPalette.textPrimary,
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  Wrap(
+                    spacing: 8,
+                    children: List.generate(tagsTr.length, (i) {
+                      final active = selectedTagIdx == i;
+                      return ChoiceChip(
+                        label: Text(isTr ? tagsTr[i] : tagsEn[i]),
+                        selected: active,
+                        selectedColor: sheetPalette.slateBlue,
+                        backgroundColor: sheetPalette.surfaceAlt,
+                        labelStyle: GoogleFonts.plusJakartaSans(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700,
+                          color:
+                              active ? Colors.white : sheetPalette.textPrimary,
+                        ),
+                        onSelected: (_) {
+                          setModalState(() => selectedTagIdx = i);
+                        },
+                      );
+                    }),
+                  ),
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: controller,
+                    maxLines: 4,
+                    autofocus: true,
+                    style: TextStyle(color: sheetPalette.textPrimary),
+                    decoration: InputDecoration(
+                      hintText: isTr
+                          ? 'Bugün hedefin için hangi adımı attın? Diğerleriyle paylaş...'
+                          : 'What step did you take toward your goal today? Share it...',
+                      hintStyle: GoogleFonts.plusJakartaSans(
+                        fontSize: 13.5,
+                        color: sheetPalette.textSecondary,
+                      ),
+                      filled: true,
+                      fillColor: sheetPalette.surfaceAlt,
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(16),
+                        borderSide: BorderSide(color: sheetPalette.border),
+                      ),
+                      enabledBorder: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(16),
+                        borderSide: BorderSide(color: sheetPalette.border),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+                  SizedBox(
+                    width: double.infinity,
+                    child: ElevatedButton(
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: sheetPalette.slateBlue,
+                        foregroundColor: Colors.white,
+                        padding: const EdgeInsets.symmetric(vertical: 14),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(14),
+                        ),
+                      ),
+                      onPressed: () {
+                        final text = controller.text.trim();
+                        if (text.isEmpty) return;
+
+                        final safeName = widget.currentUserName ?? 'Sen';
+                        final displayName = safeName == 'Sen'
+                            ? (isTr ? 'Sen' : 'You')
+                            : safeName;
+
+                        final newPost = CommunityPost(
+                          id: 'post_${DateTime.now().millisecondsSinceEpoch}',
+                          author: displayName,
+                          handle: '@zirvuser',
+                          goalTagTr: tagsTr[selectedTagIdx],
+                          goalTagEn: tagsEn[selectedTagIdx],
+                          contentTr: text,
+                          contentEn: text,
+                          timeAgoTr: 'Şimdi',
+                          timeAgoEn: 'Just now',
+                          streak: widget.currentUserStreak ?? 0,
+                          xp: widget.currentUserXp ?? 0,
+                          cheers: 1,
+                          isCheered: true,
+                          isCurrentUser: true,
+                        );
+
+                        setState(() {
+                          _posts.insert(0, newPost);
+                          _selectedFilterIndex = 0;
+                        });
+                        Navigator.pop(sheetContext);
+                      },
+                      child: Text(
+                        isTr ? 'Akışta Paylaş' : 'Post to Feed',
+                        style: GoogleFonts.plusJakartaSans(
+                          fontWeight: FontWeight.w700,
+                          fontSize: 14,
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            );
+          },
+        );
+      },
+    );
+  }
+
+  void _openCommentsSheet(
+      CommunityPost post, bool isTr, BecomePalette palette) {
+    final commentController = TextEditingController();
+
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: palette.surface,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (sheetContext) {
+        return StatefulBuilder(
+          builder: (context, setModalState) {
+            final sheetPalette = BecomePalette.of(context);
+            final bottomInset = MediaQuery.of(context).viewInsets.bottom;
+            return Padding(
+              padding: EdgeInsets.fromLTRB(20, 18, 20, bottomInset + 18),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    isTr ? 'Destek Yorumları' : 'Encouragement Notes',
+                    style: GoogleFonts.plusJakartaSans(
+                      fontSize: 16.5,
+                      fontWeight: FontWeight.w800,
+                      color: sheetPalette.textPrimary,
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  if (post.comments.isEmpty)
+                    Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 16),
+                      child: Text(
+                        isTr
+                            ? 'İlk motivasyon notunu sen bırak!'
+                            : 'Leave the first encouraging note!',
+                        style: GoogleFonts.plusJakartaSans(
+                          fontSize: 13,
+                          color: sheetPalette.textSecondary,
+                        ),
+                      ),
+                    )
+                  else
+                    ConstrainedBox(
+                      constraints: const BoxConstraints(maxHeight: 220),
+                      child: ListView.separated(
+                        shrinkWrap: true,
+                        itemCount: post.comments.length,
+                        separatorBuilder: (_, __) => const SizedBox(height: 8),
+                        itemBuilder: (_, idx) {
+                          final c = post.comments[idx];
+                          return Container(
+                            padding: const EdgeInsets.all(12),
+                            decoration: BoxDecoration(
+                              color: sheetPalette.surfaceAlt,
+                              borderRadius: BorderRadius.circular(12),
+                              border: Border.all(color: sheetPalette.border),
+                            ),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Row(
+                                  mainAxisAlignment:
+                                      MainAxisAlignment.spaceBetween,
+                                  children: [
+                                    Text(
+                                      c.author,
+                                      style: GoogleFonts.plusJakartaSans(
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.w700,
+                                        color: sheetPalette.textPrimary,
+                                      ),
+                                    ),
+                                    Text(
+                                      c.timeAgo,
+                                      style: GoogleFonts.plusJakartaSans(
+                                        fontSize: 11,
+                                        color: sheetPalette.textSecondary,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                                const SizedBox(height: 4),
+                                Text(
+                                  c.text,
+                                  style: GoogleFonts.plusJakartaSans(
+                                    fontSize: 13,
+                                    color: sheetPalette.textPrimary,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          );
+                        },
+                      ),
+                    ),
+                  const SizedBox(height: 12),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: TextField(
+                          controller: commentController,
+                          style: TextStyle(color: sheetPalette.textPrimary),
+                          decoration: InputDecoration(
+                            hintText: isTr
+                                ? 'Motive edici bir yorum yaz...'
+                                : 'Write an encouraging note...',
+                            hintStyle: GoogleFonts.plusJakartaSans(
+                              fontSize: 13,
+                              color: sheetPalette.textSecondary,
+                            ),
+                            filled: true,
+                            fillColor: sheetPalette.surfaceAlt,
+                            contentPadding: const EdgeInsets.symmetric(
+                              horizontal: 14,
+                              vertical: 10,
+                            ),
+                            border: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(14),
+                              borderSide: BorderSide(color: sheetPalette.border),
+                            ),
+                            enabledBorder: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(14),
+                              borderSide: BorderSide(color: sheetPalette.border),
+                            ),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      IconButton(
+                        style: IconButton.styleFrom(
+                          backgroundColor: sheetPalette.slateBlue,
+                          foregroundColor: Colors.white,
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                        ),
+                        icon: const Icon(Icons.send_rounded, size: 18),
+                        onPressed: () {
+                          final txt = commentController.text.trim();
+                          if (txt.isEmpty) return;
+                          final safeName = widget.currentUserName ?? 'Sen';
+                          final displayName = safeName == 'Sen'
+                              ? (isTr ? 'Sen' : 'You')
+                              : safeName;
+
+                          setState(() {
+                            post.comments.add(
+                              CommunityComment(
+                                author: displayName,
+                                text: txt,
+                                timeAgo: isTr ? 'Şimdi' : 'Now',
+                              ),
+                            );
+                          });
+                          setModalState(() {});
+                          commentController.clear();
+                        },
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            );
+          },
+        );
+      },
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final isTr = widget.language == AppLanguage.tr;
+    final palette = BecomePalette.of(context);
+    final filters = isTr
+        ? ['Tümü', 'Hedefim', 'Seri & XP', 'Odak']
+        : ['All', 'My Goal', 'Streak & XP', 'Focus'];
+    final visiblePosts = _filteredPosts;
+
+    return Scaffold(
+      backgroundColor: palette.background,
+      appBar: AppBar(
+        backgroundColor: palette.background,
+        elevation: 0,
+        automaticallyImplyLeading: false,
+        title: Text(
+          isTr ? 'Topluluk' : 'Community',
+          style: GoogleFonts.plusJakartaSans(
+            fontWeight: FontWeight.w800,
+            fontSize: 19,
+            color: palette.textPrimary,
+          ),
+        ),
+        centerTitle: true,
+        actions: [
+          if (widget.onToggleLanguage != null)
+            TextButton(
+              onPressed: widget.onToggleLanguage,
+              child: Text(
+                isTr ? 'EN' : 'TR',
+                style: GoogleFonts.plusJakartaSans(
+                  fontWeight: FontWeight.w700,
+                  color: palette.slateBlue,
+                ),
+              ),
+            ),
+        ],
+      ),
+      floatingActionButton: FloatingActionButton.extended(
+        backgroundColor: palette.heroCard,
+        foregroundColor: Colors.white,
+        onPressed: () => _openCreatePostSheet(isTr, palette),
+        icon: const Icon(Icons.edit_note_rounded),
+        label: Text(
+          isTr ? 'Hedef Paylaş' : 'Share Goal',
+          style: GoogleFonts.plusJakartaSans(fontWeight: FontWeight.w700),
+        ),
+      ),
+      body: Column(
+        children: [
+          SampleDataBanner(isTr: isTr),
+          SizedBox(
+            height: 44,
+            child: ListView.separated(
+              padding: const EdgeInsets.symmetric(horizontal: 20),
+              scrollDirection: Axis.horizontal,
+              itemCount: filters.length,
+              separatorBuilder: (_, __) => const SizedBox(width: 8),
+              itemBuilder: (context, idx) {
+                final selected = _selectedFilterIndex == idx;
+                return GestureDetector(
+                  onTap: () => setState(() => _selectedFilterIndex = idx),
+                  child: AnimatedContainer(
+                    duration: const Duration(milliseconds: 160),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 9,
+                    ),
+                    decoration: BoxDecoration(
+                      color: selected ? palette.slateBlue : palette.surface,
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(
+                        color: selected ? palette.slateBlue : palette.border,
+                      ),
+                    ),
+                    alignment: Alignment.center,
+                    child: Text(
+                      filters[idx],
+                      style: GoogleFonts.plusJakartaSans(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w700,
+                        color: selected ? Colors.white : palette.textPrimary,
+                      ),
+                    ),
+                  ),
+                );
+              },
+            ),
+          ),
+          const SizedBox(height: 12),
+          Expanded(
+            child: ListView.separated(
+              padding: const EdgeInsets.fromLTRB(20, 2, 20, 90),
+              itemCount: visiblePosts.length,
+              separatorBuilder: (_, __) => const SizedBox(height: 12),
+              itemBuilder: (context, index) {
+                final post = visiblePosts[index];
+                final tagText = isTr ? post.goalTagTr : post.goalTagEn;
+                final bodyText = isTr ? post.contentTr : post.contentEn;
+                final timeText = isTr ? post.timeAgoTr : post.timeAgoEn;
+
+                return Container(
+                  padding: const EdgeInsets.all(16),
+                  decoration: BoxDecoration(
+                    color: post.isCurrentUser
+                        ? palette.successSurface
+                        : palette.surface,
+                    borderRadius: BorderRadius.circular(20),
+                    border: Border.all(
+                      color: post.isCurrentUser
+                          ? palette.sageGreen.withOpacity(0.45)
+                          : palette.border,
+                    ),
+                    boxShadow: [
+                      BoxShadow(
+                        color: palette.shadow,
+                        blurRadius: 10,
+                        offset: const Offset(0, 3),
+                      ),
+                    ],
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          CircleAvatar(
+                            radius: 19,
+                            backgroundColor: palette.slateBlue.withOpacity(0.14),
+                            child: Text(
+                              post.author.isNotEmpty
+                                  ? post.author[0].toUpperCase()
+                                  : '?',
+                              style: GoogleFonts.plusJakartaSans(
+                                fontWeight: FontWeight.w800,
+                                color: palette.slateBlue,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  post.author,
+                                  style: GoogleFonts.plusJakartaSans(
+                                    fontSize: 13.5,
+                                    fontWeight: FontWeight.w800,
+                                    color: palette.textPrimary,
+                                  ),
+                                ),
+                                Text(
+                                  '${post.handle} • $timeText',
+                                  style: GoogleFonts.plusJakartaSans(
+                                    fontSize: 11,
+                                    color: palette.textSecondary,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 10,
+                              vertical: 4,
+                            ),
+                            decoration: BoxDecoration(
+                              color: palette.surfaceAlt,
+                              borderRadius: BorderRadius.circular(10),
+                              border: Border.all(color: palette.border),
+                            ),
+                            child: Text(
+                              tagText,
+                              style: GoogleFonts.plusJakartaSans(
+                                fontSize: 11,
+                                fontWeight: FontWeight.w700,
+                                color: palette.slateBlue,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 10),
+                      Row(
+                        children: [
+                          _MiniStatChip(
+                            palette: palette,
+                            icon: Icons.local_fire_department_rounded,
+                            iconColor: const Color(0xFFFB923C),
+                            text: isTr
+                                ? '${post.streak} Gün Seri'
+                                : '${post.streak}d Streak',
+                          ),
+                          const SizedBox(width: 8),
+                          _MiniStatChip(
+                            palette: palette,
+                            icon: Icons.star_rounded,
+                            iconColor: const Color(0xFFEAB308),
+                            text: '${post.xp} XP',
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 10),
+                      Text(
+                        bodyText,
+                        style: GoogleFonts.plusJakartaSans(
+                          fontSize: 13.5,
+                          height: 1.45,
+                          color: palette.textPrimary,
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      Divider(height: 1, color: palette.border),
+                      const SizedBox(height: 8),
+                      Row(
+                        children: [
+                          InkWell(
+                            borderRadius: BorderRadius.circular(10),
+                            onTap: () {
+                              setState(() {
+                                post.isCheered = !post.isCheered;
+                                post.cheers += post.isCheered ? 1 : -1;
+                              });
+                            },
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 8,
+                                vertical: 6,
+                              ),
+                              child: Row(
+                                children: [
+                                  Icon(
+                                    post.isCheered
+                                        ? Icons.volunteer_activism_rounded
+                                        : Icons.volunteer_activism_outlined,
+                                    size: 18,
+                                    color: post.isCheered
+                                        ? palette.sageGreen
+                                        : palette.textSecondary,
+                                  ),
+                                  const SizedBox(width: 6),
+                                  Text(
+                                    '${post.cheers} ${isTr ? 'Destek' : 'Cheer'}',
+                                    style: GoogleFonts.plusJakartaSans(
+                                      fontSize: 12.5,
+                                      fontWeight: FontWeight.w700,
+                                      color: post.isCheered
+                                          ? palette.sageGreen
+                                          : palette.textSecondary,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 14),
+                          InkWell(
+                            borderRadius: BorderRadius.circular(10),
+                            onTap: () =>
+                                _openCommentsSheet(post, isTr, palette),
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 8,
+                                vertical: 6,
+                              ),
+                              child: Row(
+                                children: [
+                                  Icon(
+                                    Icons.chat_bubble_outline_rounded,
+                                    size: 17,
+                                    color: palette.textSecondary,
+                                  ),
+                                  const SizedBox(width: 6),
+                                  Text(
+                                    '${post.comments.length} ${isTr ? 'Yorum' : 'Notes'}',
+                                    style: GoogleFonts.plusJakartaSans(
+                                      fontSize: 12.5,
+                                      fontWeight: FontWeight.w700,
+                                      color: palette.textSecondary,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                );
+              },
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _MiniStatChip extends StatelessWidget {
+  final BecomePalette palette;
+  final IconData icon;
+  final Color iconColor;
+  final String text;
+
+  const _MiniStatChip({
+    required this.palette,
+    required this.icon,
+    required this.iconColor,
+    required this.text,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+      decoration: BoxDecoration(
+        color: palette.surfaceAlt,
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: palette.border),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 13, color: iconColor),
+          const SizedBox(width: 4),
+          Text(
+            text,
+            style: GoogleFonts.plusJakartaSans(
+              fontSize: 11,
+              fontWeight: FontWeight.w700,
+              color: palette.textSecondary,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
