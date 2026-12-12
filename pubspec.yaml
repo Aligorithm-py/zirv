@@ -22,10 +22,11 @@ dependencies:
   flutter_local_notifications: ^18.0.1
   timezone: ^0.10.0
 
-# path_provider_android 2.3.x JNI/CMake kullanıyor ve Windows'ta
+# path_provider_android 2.3.x ve shared_preferences_android 2.5.x JNI/CMake kullanıyor ve Windows'ta
 # 'dosya başka bir işlem tarafından kullanılıyor' hatasıyla derlemeyi bozuyor.
 dependency_overrides:
   path_provider_android: 2.2.23
+  shared_preferences_android: 2.4.28
 
 dev_dependencies:
   flutter_test:
