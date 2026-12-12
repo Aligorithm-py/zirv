@@ -2,7 +2,7 @@ name: become
 description: "Yapay zeka destekli kişisel gelişim ve anonim topluluk platformu."
 publish_to: 'none'
 
-version: 1.0.0+3
+version: 1.0.0+5
 
 environment:
   sdk: ^3.12.2
@@ -22,6 +22,7 @@ dependencies:
   flutter_local_notifications: ^18.0.1
   timezone: ^0.10.0
   google_mobile_ads: ^9.3.0
+  image_picker: ^1.1.2
 
 # path_provider_android 2.3.x ve shared_preferences_android 2.5.x JNI/CMake kullanıyor ve Windows'ta
 # 'dosya başka bir işlem tarafından kullanılıyor' hatasıyla derlemeyi bozuyor.
