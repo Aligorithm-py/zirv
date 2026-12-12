@@ -3,6 +3,7 @@ import 'package:google_fonts/google_fonts.dart';
 import 'app_strings.dart';
 import 'app_theme.dart';
 import 'local_store.dart';
+import 'onboarding_chat_screen.dart';
 import 'welcome_screen.dart';
 
 class PlansScreen extends StatefulWidget {
@@ -11,12 +12,16 @@ class PlansScreen extends StatefulWidget {
   final Map<String, dynamic>? generatedPlan;
   final VoidCallback? onBack;
 
+  /// Plan elle düzenlendiğinde çağrılır (kaydetme üst ekranda yapılır).
+  final ValueChanged<Map<String, dynamic>>? onPlanChanged;
+
   const PlansScreen({
     super.key,
     required this.language,
     required this.onToggleLanguage,
     this.generatedPlan,
     this.onBack,
+    this.onPlanChanged,
   });
 
   @override
@@ -164,13 +169,49 @@ class _PlansScreenState extends State<PlansScreen> {
     return fallback;
   }
 
+  DateTime? _parseDate(dynamic raw) {
+    if (raw == null) return null;
+    final d = DateTime.tryParse(raw.toString());
+    return d == null ? null : DateTime(d.year, d.month, d.day);
+  }
+
+  /// Plandaki tarih aralıklı dönemler (schedule_blocks), tarihe göre sıralı.
+  List<_ScheduleBlock> _scheduleBlocks([Map<String, dynamic>? plan]) {
+    final raw = (plan ?? widget.generatedPlan)?['schedule_blocks'];
+    if (raw is! List) return [];
+    final out = <_ScheduleBlock>[];
+    for (final b in raw) {
+      if (b is! Map) continue;
+      final start = _parseDate(b['start']);
+      final end = _parseDate(b['end']);
+      if (start == null || end == null || end.isBefore(start)) continue;
+      out.add(_ScheduleBlock(
+        start: start,
+        end: end,
+        shortDays: _parseDaysList(b['short_days'], const []),
+        longDays: _parseDaysList(b['long_days'], const []),
+      ));
+    }
+    out.sort((a, b) => a.start.compareTo(b.start));
+    return out;
+  }
+
+  _ScheduleBlock? _blockFor(List<_ScheduleBlock> blocks, DateTime day) {
+    for (final b in blocks) {
+      if (!day.isBefore(b.start) && !day.isAfter(b.end)) return b;
+    }
+    return null;
+  }
+
   void _populateSchedule() {
     _calendarTasks.clear();
     if (!_hasActivePlan) return;
 
     final now = DateTime.now();
-    final startDate = DateTime(now.year, now.month, now.day);
+    final startDate = _parseDate(widget.generatedPlan?['start_date']) ??
+        DateTime(now.year, now.month, now.day);
     final isTr = widget.language == AppLanguage.tr;
+    final blocks = _scheduleBlocks();
 
     final int shortMonths =
         (widget.generatedPlan?['short_term_months'] is int)
@@ -182,7 +223,12 @@ class _PlansScreenState extends State<PlansScreen> {
             : 8;
 
     final int maxMonths = shortMonths > longMonths ? shortMonths : longMonths;
-    final int totalDays = (maxMonths * 30).clamp(30, 365);
+    int totalDays = (maxMonths * 30).clamp(30, 365);
+    if (blocks.isNotEmpty) {
+      final lastEnd = blocks.last.end;
+      final blockDays = lastEnd.difference(startDate).inDays + 1;
+      if (blockDays > totalDays) totalDays = blockDays.clamp(30, 730);
+    }
 
     final shortEndDate =
         DateTime(startDate.year, startDate.month + shortMonths, startDate.day);
@@ -213,10 +259,21 @@ class _PlansScreenState extends State<PlansScreen> {
       final stage = _stageForDay(i, maxMonths);
       final phase = _getPhaseInfo(i, maxMonths, isTr);
 
-      final bool isShortActive =
-          !current.isAfter(shortEndDate) && activeDays.contains(weekday);
-      final bool isLongActive =
-          !current.isAfter(longEndDate) && longDays.contains(weekday);
+      final block = _blockFor(blocks, current);
+      final bool isShortActive = block != null
+          ? block.shortDays.contains(weekday)
+          : (blocks.isEmpty || current.isBefore(blocks.first.start)
+                  ? !current.isAfter(shortEndDate)
+                  : true) &&
+              activeDays.contains(weekday);
+      final bool isLongActive = block != null
+          ? block.longDays.contains(weekday)
+          : (blocks.isEmpty || current.isBefore(blocks.first.start)
+                  ? !current.isAfter(longEndDate)
+                  : true) &&
+              longDays.contains(weekday);
+      // Bloklar tanımlıysa son bloktan sonrası boş kalır.
+      if (blocks.isNotEmpty && current.isAfter(blocks.last.end)) continue;
 
       if (!isShortActive && !isLongActive) continue;
 
@@ -550,6 +607,250 @@ class _PlansScreenState extends State<PlansScreen> {
     return _calendarTasks[_dateKey(date)] ?? [];
   }
 
+
+  // ─────────── Plan düzenleme ───────────
+
+  void _openEditMenu() {
+    final isTr = widget.language == AppLanguage.tr;
+    showModalBottomSheet(
+      context: context,
+      showDragHandle: true,
+      builder: (ctx) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              leading: const Icon(Icons.auto_awesome_rounded),
+              title: Text(isTr ? 'Ada ile düzenle' : 'Edit with Ada'),
+              subtitle: Text(isTr
+                  ? 'Değişikliği yazarak anlat, Ada planı günceller'
+                  : 'Describe the change, Ada updates your plan'),
+              onTap: () {
+                Navigator.pop(ctx);
+                Navigator.of(context).push(MaterialPageRoute(
+                  builder: (_) => OnboardingChatScreen(
+                    language: widget.language,
+                    existingPlan: widget.generatedPlan,
+                  ),
+                ));
+              },
+            ),
+            ListTile(
+              leading: const Icon(Icons.tune_rounded),
+              title: Text(isTr ? 'Elle düzenle' : 'Edit manually'),
+              subtitle: Text(isTr
+                  ? 'Tarih aralıklarını ve günleri kendin ayarla'
+                  : 'Set date ranges and days yourself'),
+              onTap: () {
+                Navigator.pop(ctx);
+                _openScheduleEditor();
+              },
+            ),
+            const SizedBox(height: 8),
+          ],
+        ),
+      ),
+    );
+  }
+
+  String _fmtDate(DateTime d) =>
+      '${d.day.toString().padLeft(2, '0')}.${d.month.toString().padLeft(2, '0')}.${d.year}';
+
+  void _openScheduleEditor() {
+    final isTr = widget.language == AppLanguage.tr;
+    final dayNames = isTr
+        ? const ['Pt', 'Sa', 'Ça', 'Pe', 'Cu', 'Ct', 'Pz']
+        : const ['Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa', 'Su'];
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+
+    // Mevcut blokları düzenlenebilir kopyaya al; yoksa mevcut düzenden tek blok oluştur.
+    final blocks = _scheduleBlocks()
+        .map((b) => _ScheduleBlock(
+              start: b.start,
+              end: b.end,
+              shortDays: [...b.shortDays],
+              longDays: [...b.longDays],
+            ))
+        .toList();
+    if (blocks.isEmpty) {
+      blocks.add(_ScheduleBlock(
+        start: today,
+        end: DateTime(today.year, today.month + 3, today.day),
+        shortDays: _parseDaysList(widget.generatedPlan?['active_days'], [1, 2, 4, 5]),
+        longDays: _parseDaysList(widget.generatedPlan?['long_term_days'], [2, 5]),
+      ));
+    }
+
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (ctx) {
+        final palette = BecomePalette.of(ctx);
+        return StatefulBuilder(builder: (ctx, setSheet) {
+          Widget dayChips(List<int> days, Color accent) => Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                children: List.generate(7, (i) {
+                  final d = i + 1;
+                  final on = days.contains(d);
+                  return FilterChip(
+                    label: Text(dayNames[i]),
+                    selected: on,
+                    showCheckmark: false,
+                    selectedColor: accent.withValues(alpha: 0.25),
+                    onSelected: (v) => setSheet(() {
+                      v ? days.add(d) : days.remove(d);
+                      days.sort();
+                    }),
+                  );
+                }),
+              );
+
+          return Padding(
+            padding: EdgeInsets.only(
+              left: 16,
+              right: 16,
+              bottom: MediaQuery.of(ctx).viewInsets.bottom + 16,
+            ),
+            child: ConstrainedBox(
+              constraints: BoxConstraints(
+                maxHeight: MediaQuery.of(ctx).size.height * 0.85,
+              ),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text(
+                    isTr ? 'Programı düzenle' : 'Edit schedule',
+                    style: GoogleFonts.plusJakartaSans(
+                      fontWeight: FontWeight.w800,
+                      fontSize: 18,
+                      color: palette.textPrimary,
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    isTr
+                        ? 'Her dönem için kısa ve uzun vade günlerini seç. Boş bırakılan tür o dönemde gösterilmez.'
+                        : 'Pick short- and long-term days for each period. An empty row means none in that period.',
+                    style: TextStyle(color: palette.textSecondary, fontSize: 13),
+                  ),
+                  const SizedBox(height: 12),
+                  Flexible(
+                    child: ListView.separated(
+                      shrinkWrap: true,
+                      itemCount: blocks.length,
+                      separatorBuilder: (_, __) => const SizedBox(height: 10),
+                      itemBuilder: (_, i) {
+                        final b = blocks[i];
+                        return Container(
+                          padding: const EdgeInsets.all(12),
+                          decoration: BoxDecoration(
+                            color: palette.surface,
+                            borderRadius: BorderRadius.circular(16),
+                            border: Border.all(color: palette.border),
+                          ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Row(
+                                children: [
+                                  Expanded(
+                                    child: TextButton.icon(
+                                      icon: const Icon(Icons.date_range_rounded, size: 18),
+                                      label: Text('${_fmtDate(b.start)} – ${_fmtDate(b.end)}'),
+                                      onPressed: () async {
+                                        final r = await showDateRangePicker(
+                                          context: ctx,
+                                          firstDate: DateTime(today.year - 1),
+                                          lastDate: DateTime(today.year + 3),
+                                          initialDateRange:
+                                              DateTimeRange(start: b.start, end: b.end),
+                                        );
+                                        if (r != null) {
+                                          setSheet(() {
+                                            b.start = r.start;
+                                            b.end = r.end;
+                                          });
+                                        }
+                                      },
+                                    ),
+                                  ),
+                                  if (blocks.length > 1)
+                                    IconButton(
+                                      icon: const Icon(Icons.delete_outline_rounded),
+                                      onPressed: () => setSheet(() => blocks.removeAt(i)),
+                                    ),
+                                ],
+                              ),
+                              Text(isTr ? 'Kısa vade günleri' : 'Short-term days',
+                                  style: TextStyle(
+                                      fontWeight: FontWeight.w700,
+                                      color: palette.isDark ? _shortAccentDark : _shortAccent)),
+                              const SizedBox(height: 4),
+                              dayChips(b.shortDays,
+                                  palette.isDark ? _shortAccentDark : _shortAccent),
+                              const SizedBox(height: 8),
+                              Text(isTr ? 'Uzun vade günleri' : 'Long-term days',
+                                  style: TextStyle(
+                                      fontWeight: FontWeight.w700,
+                                      color: palette.isDark ? _longAccentDark : _longAccent)),
+                              const SizedBox(height: 4),
+                              dayChips(b.longDays,
+                                  palette.isDark ? _longAccentDark : _longAccent),
+                            ],
+                          ),
+                        );
+                      },
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  OutlinedButton.icon(
+                    icon: const Icon(Icons.add_rounded),
+                    label: Text(isTr ? 'Dönem ekle' : 'Add period'),
+                    onPressed: () => setSheet(() {
+                      final last = blocks.isEmpty ? today.subtract(const Duration(days: 1)) : blocks.last.end;
+                      final start = last.add(const Duration(days: 1));
+                      blocks.add(_ScheduleBlock(
+                        start: start,
+                        end: DateTime(start.year, start.month + 1, start.day),
+                        shortDays: [1, 3, 5],
+                        longDays: [2, 4, 6],
+                      ));
+                    }),
+                  ),
+                  const SizedBox(height: 8),
+                  ElevatedButton(
+                    onPressed: () {
+                      blocks.sort((a, b) => a.start.compareTo(b.start));
+                      final updated = Map<String, dynamic>.from(widget.generatedPlan ?? {});
+                      updated['schedule_blocks'] = blocks
+                          .map((b) => {
+                                'start': _dateKey(b.start),
+                                'end': _dateKey(b.end),
+                                'short_days': b.shortDays,
+                                'long_days': b.longDays,
+                              })
+                          .toList();
+                      Navigator.pop(ctx);
+                      widget.onPlanChanged?.call(updated);
+                      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+                        content: Text(isTr ? 'Program güncellendi.' : 'Schedule updated.'),
+                      ));
+                    },
+                    child: Text(isTr ? 'Kaydet' : 'Save'),
+                  ),
+                ],
+              ),
+            ),
+          );
+        });
+      },
+    );
+  }
+
   void _handleBack() {
     if (widget.onBack != null) {
       widget.onBack!();
@@ -841,6 +1142,12 @@ class _PlansScreenState extends State<PlansScreen> {
         ),
         centerTitle: true,
         actions: [
+          if (hasPlan)
+            IconButton(
+              tooltip: isTr ? 'Planı düzenle' : 'Edit plan',
+              icon: Icon(Icons.edit_calendar_rounded, color: palette.slateBlue),
+              onPressed: _openEditMenu,
+            ),
           TextButton(
             onPressed: widget.onToggleLanguage,
             child: Text(
@@ -1578,4 +1885,20 @@ class _GoalLegendCard extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Tarih aralıklı program dönemi.
+class _ScheduleBlock {
+  DateTime start;
+  DateTime end;
+  final List<int> shortDays;
+  final List<int> longDays;
+
+  _ScheduleBlock({
+    required this.start,
+    required this.end,
+    required List<int> shortDays,
+    required List<int> longDays,
+  })  : shortDays = [...shortDays],
+        longDays = [...longDays];
 }

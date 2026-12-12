@@ -22,6 +22,7 @@ class AiMentorService {
   static Future<AiMentorResponse> sendMessage({
     required List<dynamic> chatHistory,
     required AppLanguage language,
+    Map<String, dynamic>? currentPlan,
   }) async {
     final bool isTurkish = language == AppLanguage.tr;
 
@@ -59,6 +60,8 @@ class AiMentorService {
             body: jsonEncode({
               'language': isTurkish ? 'tr' : 'en',
               'history': history,
+              'today': _todayIso(),
+              if (currentPlan != null) 'current_plan': currentPlan,
             }),
           )
           .timeout(const Duration(seconds: 45));
@@ -83,6 +86,11 @@ class AiMentorService {
           ? 'Ada şu an yoğun (Kod: $status). Birkaç saniye bekleyip tekrar dener misin?'
           : 'Ada is busy right now (Code: $status). Please wait a few seconds and try again.',
     );
+  }
+
+  static String _todayIso() {
+    final n = DateTime.now();
+    return '${n.year}-${n.month.toString().padLeft(2, '0')}-${n.day.toString().padLeft(2, '0')}';
   }
 
   static AiMentorResponse _parseResponse(

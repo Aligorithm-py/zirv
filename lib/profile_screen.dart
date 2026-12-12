@@ -1,5 +1,6 @@
 import 'dart:typed_data';
 import 'package:flutter/material.dart';
+import 'community_api.dart';
 import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'app_strings.dart';
@@ -498,7 +499,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                           borderRadius: BorderRadius.circular(14),
                         ),
                       ),
-                      onPressed: () {
+                      onPressed: () async {
                         final cleanUser =
                             _sanitizeUsername(usernameController.text);
                         final err = _validateUsername(cleanUser, isTr);
@@ -510,6 +511,25 @@ class _ProfileScreenState extends State<ProfileScreen> {
                         final cleanName = nameController.text.trim().isEmpty
                             ? (isTr ? 'Sen' : 'You')
                             : nameController.text.trim();
+
+                        // Kullanıcı adı sunucuda benzersiz olarak ayrılır.
+                        final claim = await CommunityApi.claimProfile(
+                          username: cleanUser,
+                          displayName: cleanName,
+                        );
+                        if (claim == ClaimResult.taken) {
+                          setModalState(() => usernameError = isTr
+                              ? 'Bu kullanıcı adı alınmış, başka bir tane dene.'
+                              : 'This username is taken, try another one.');
+                          return;
+                        }
+                        if (claim == ClaimResult.offline) {
+                          setModalState(() => usernameError = isTr
+                              ? 'Kullanıcı adı kontrol edilemedi. İnternet bağlantını kontrol edip tekrar dene.'
+                              : 'Could not verify the username. Check your connection and try again.');
+                          return;
+                        }
+                        if (!mounted) return;
                         final cleanBio = bioController.text.trim();
 
                         setState(() {

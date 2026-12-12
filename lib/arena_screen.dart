@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'app_strings.dart';
 import 'app_theme.dart';
+import 'community_api.dart';
 import 'sample_banner.dart';
 
 class ArenaUser {
@@ -47,11 +48,23 @@ class ArenaScreen extends StatefulWidget {
 class _ArenaScreenState extends State<ArenaScreen> {
   bool _isWeekly = true;
   late List<ArenaUser> _allUsers;
+  List<Map<String, dynamic>> _realUsers = [];
 
   @override
   void initState() {
     super.initState();
     _buildLeaderboard();
+    _loadRealUsers();
+  }
+
+  /// Sunucudaki gerçek kullanıcıları (XP sıralı) çeker.
+  Future<void> _loadRealUsers() async {
+    final rows = await CommunityApi.fetchLeaderboard();
+    if (!mounted || rows == null) return;
+    setState(() {
+      _realUsers = rows;
+      _buildLeaderboard();
+    });
   }
 
   @override
@@ -110,6 +123,21 @@ class _ArenaScreenState extends State<ArenaScreen> {
               : (i < 25 ? 'Consistent' : 'Growth Seeker'),
         ),
       );
+    }
+
+    // Gerçek kullanıcılar (kendimiz hariç; kendimiz aşağıda yerel verilerle eklenir).
+    for (final r in _realUsers) {
+      final id = (r['id'] ?? '').toString();
+      if (id.isEmpty || id == CommunityApi.userId) continue;
+      final xp = (r['xp'] as num?)?.toInt() ?? 0;
+      generated.add(ArenaUser(
+        id: id,
+        name: (r['display_name'] ?? r['username'] ?? '').toString(),
+        xp: xp * multiplier,
+        streak: (r['streak'] as num?)?.toInt() ?? 0,
+        badgeTr: 'ZİRV Üyesi',
+        badgeEn: 'ZİRV Member',
+      ));
     }
 
     final isTr = widget.language == AppLanguage.tr;

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'app_strings.dart';
 import 'app_theme.dart';
+import 'community_api.dart';
 import 'local_store.dart';
 import 'sample_banner.dart';
 
@@ -157,6 +158,8 @@ class _CommunityScreenState extends State<CommunityScreen> {
 
   late List<CommunityPost> _posts;
 
+  bool _isPosting = false;
+
   @override
   void initState() {
     super.initState();
@@ -165,6 +168,87 @@ class _CommunityScreenState extends State<CommunityScreen> {
       _posts = saved.map(CommunityPost.fromJson).toList();
     } else {
       _initPosts();
+    }
+    _refreshFeed();
+  }
+
+  static bool _isRemote(String id) => id.length == 36 && id.contains('-');
+
+  /// Sunucudaki ortak akışı çeker. Sunucu boşsa örnek paylaşımlar kalır.
+  Future<void> _refreshFeed() async {
+    final rows = await CommunityApi.fetchFeed();
+    if (!mounted || rows == null) return;
+    final remote = rows.map((r) {
+      final created = DateTime.tryParse('${r['created_at']}');
+      final comments = (r['comments'] is List ? r['comments'] as List : [])
+          .whereType<Map>()
+          .map((c) {
+        final t = DateTime.tryParse('${c['created_at']}');
+        return {
+          'author': (c['author'] ?? c['username'] ?? '').toString(),
+          'text': (c['text'] ?? '').toString(),
+          'timeAgo': t == null ? '' : _shortAgo(t),
+        };
+      }).toList();
+      return CommunityPost.fromJson({
+        'id': r['id'],
+        'author': r['display_name'] ?? r['username'],
+        'handle': '@${r['username']}',
+        'goalTagTr': r['tag_tr'],
+        'goalTagEn': r['tag_en'],
+        'contentTr': r['content'],
+        'contentEn': r['content'],
+        'streak': r['streak'],
+        'xp': r['xp'],
+        'cheers': r['cheers'],
+        'isCheered': r['cheered_by_me'] == true,
+        'comments': comments,
+        'isCurrentUser': r['author_id'] == CommunityApi.userId,
+        'createdAtMs': created?.millisecondsSinceEpoch,
+      });
+    }).toList();
+    if (remote.isEmpty) return;
+    setState(() => _posts = remote);
+    _savePosts();
+  }
+
+  String _shortAgo(DateTime t) {
+    final d = DateTime.now().difference(t.toLocal());
+    final isTr = widget.language == AppLanguage.tr;
+    if (d.inMinutes < 1) return isTr ? 'Şimdi' : 'Now';
+    if (d.inHours < 1) return '${d.inMinutes}${isTr ? ' dk' : 'm'}';
+    if (d.inDays < 1) return '${d.inHours}${isTr ? ' sa' : 'h'}';
+    return '${d.inDays}${isTr ? ' g' : 'd'}';
+  }
+
+  /// Paylaşım öncesi bu cihazın sunucuda profili olduğundan emin olur.
+  /// Hata varsa kullanıcıya gösterilecek mesajı döndürür.
+  Future<String?> _ensureProfile(bool isTr) async {
+    if (await CommunityApi.hasProfile()) return null;
+    final profile = LocalStore.loadProfile();
+    final username = (profile?['username'] ?? '').toString().trim();
+    if (username.isEmpty || username == 'zirvuser') {
+      return isTr
+          ? 'Paylaşım yapmadan önce Profil sekmesinden kendine bir kullanıcı adı seç.'
+          : 'Pick a username in the Profile tab before posting.';
+    }
+    final res = await CommunityApi.claimProfile(
+      username: username,
+      displayName: (profile?['displayName'] ?? username).toString(),
+      xp: widget.currentUserXp,
+      streak: widget.currentUserStreak,
+    );
+    switch (res) {
+      case ClaimResult.ok:
+        return null;
+      case ClaimResult.taken:
+        return isTr
+            ? '"@$username" kullanıcı adı başkası tarafından alınmış. Profil sekmesinden yenisini seç.'
+            : '"@$username" is already taken. Pick another one in the Profile tab.';
+      case ClaimResult.offline:
+        return isTr
+            ? 'Bağlantı kurulamadı, biraz sonra tekrar dene.'
+            : 'Could not connect, please try again shortly.';
     }
   }
 
@@ -352,39 +436,34 @@ class _CommunityScreenState extends State<CommunityScreen> {
                           borderRadius: BorderRadius.circular(14),
                         ),
                       ),
-                      onPressed: () {
+                      onPressed: () async {
                         final text = controller.text.trim();
-                        if (text.isEmpty) return;
-
-                        final safeName = widget.currentUserName ?? 'Sen';
-                        final displayName = safeName == 'Sen'
-                            ? (isTr ? 'Sen' : 'You')
-                            : safeName;
-
-                        final newPost = CommunityPost(
-                          id: 'post_${DateTime.now().millisecondsSinceEpoch}',
-                          author: displayName,
-                          handle: '@zirvuser',
-                          goalTagTr: tagsTr[selectedTagIdx],
-                          goalTagEn: tagsEn[selectedTagIdx],
-                          contentTr: text,
-                          contentEn: text,
-                          timeAgoTr: 'Şimdi',
-                          timeAgoEn: 'Just now',
-                          streak: widget.currentUserStreak ?? 0,
-                          xp: widget.currentUserXp ?? 0,
-                          cheers: 1,
-                          isCheered: true,
-                          isCurrentUser: true,
-                          createdAtMs: DateTime.now().millisecondsSinceEpoch,
-                        );
-
-                        setState(() {
-                          _posts.insert(0, newPost);
-                          _selectedFilterIndex = 0;
-                        });
-                        _savePosts();
-                        Navigator.pop(sheetContext);
+                        if (text.isEmpty || _isPosting) return;
+                        final messenger = ScaffoldMessenger.of(context);
+                        _isPosting = true;
+                        final err = await _ensureProfile(isTr);
+                        bool ok = false;
+                        if (err == null) {
+                          ok = await CommunityApi.createPost(
+                            content: text,
+                            tagTr: tagsTr[selectedTagIdx],
+                            tagEn: tagsEn[selectedTagIdx],
+                          );
+                        }
+                        _isPosting = false;
+                        if (!mounted) return;
+                        if (err != null || !ok) {
+                          messenger.showSnackBar(SnackBar(
+                            content: Text(err ??
+                                (isTr
+                                    ? 'Paylaşım gönderilemedi, tekrar dene.'
+                                    : 'Could not post, please try again.')),
+                          ));
+                          return;
+                        }
+                        setState(() => _selectedFilterIndex = 0);
+                        if (sheetContext.mounted) Navigator.pop(sheetContext);
+                        await _refreshFeed();
                       },
                       child: Text(
                         isTr ? 'Akışta Paylaş' : 'Post to Feed',
@@ -564,6 +643,18 @@ class _CommunityScreenState extends State<CommunityScreen> {
                           setModalState(() {});
                           _savePosts();
                           commentController.clear();
+                          if (_isRemote(post.id)) {
+                            _ensureProfile(isTr).then((err) {
+                              if (err != null) {
+                                if (mounted) {
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                      SnackBar(content: Text(err)));
+                                }
+                                return;
+                              }
+                              CommunityApi.addComment(post.id, txt);
+                            });
+                          }
                         },
                       ),
                     ],
@@ -668,7 +759,10 @@ class _CommunityScreenState extends State<CommunityScreen> {
           ),
           const SizedBox(height: 12),
           Expanded(
-            child: ListView.separated(
+            child: RefreshIndicator(
+              onRefresh: _refreshFeed,
+              child: ListView.separated(
+              physics: const AlwaysScrollableScrollPhysics(),
               padding: const EdgeInsets.fromLTRB(20, 2, 20, 90),
               itemCount: visiblePosts.length,
               separatorBuilder: (_, __) => const SizedBox(height: 12),
@@ -802,6 +896,14 @@ class _CommunityScreenState extends State<CommunityScreen> {
                                 post.cheers += post.isCheered ? 1 : -1;
                               });
                               _savePosts();
+                              if (_isRemote(post.id)) {
+                                final want = post.isCheered;
+                                _ensureProfile(isTr).then((err) {
+                                  if (err == null) {
+                                    CommunityApi.setCheer(post.id, want);
+                                  }
+                                });
+                              }
                             },
                             child: Padding(
                               padding: const EdgeInsets.symmetric(
@@ -870,6 +972,7 @@ class _CommunityScreenState extends State<CommunityScreen> {
                   ),
                 );
               },
+            ),
             ),
           ),
         ],

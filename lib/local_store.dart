@@ -74,6 +74,10 @@ class LocalStore {
   /// Yeni bir plan kaydedilirse, eski plana ait takvim düzenlemeleri ve
   /// günlük tamamlama kayıtları sıfırlanır.
   static void savePlan(Map<String, dynamic> plan) {
+    // Planın başlangıç tarihi sabitlenir; böylece takvim her açılışta kaymaz.
+    if (plan['start_date'] == null) {
+      plan['start_date'] = dayKey(DateTime.now());
+    }
     String? oldRaw = _prefs?.getString(_kPlan);
     String newRaw;
     try {

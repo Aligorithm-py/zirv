@@ -67,8 +67,11 @@ class AdsService {
     try {
       await MobileAds.instance.initialize();
       _initialized = true;
+      // ignore: unawaited_futures
+      preloadRewarded();
     } catch (_) {
       _initialized = false;
+      _initFuture = null; // sonraki denemede yeniden başlatılabilsin
     }
   }
 
@@ -91,43 +94,92 @@ class AdsService {
     );
   }
 
-  /// Ödüllü reklam yükleyip gösterir. Kullanıcı ödülü hak ederse true döner.
-  static Future<bool> showRewarded() async {
-    if (!isSupported) return false;
-    await init();
-    if (!_initialized) return false;
+  /// Önceden yüklenmiş ödüllü reklam (kullanıcı butona bastığında bekletmemek için).
+  static RewardedAd? _preloaded;
+  static bool _preloading = false;
 
+  /// Son yükleme hatası (hata ayıklama için).
+  static String? lastError;
+
+  /// Arka planda bir ödüllü reklam hazırlar.
+  static Future<void> preloadRewarded() async {
+    if (!isSupported || _preloaded != null || _preloading) return;
+    _preloading = true;
+    try {
+      await init();
+      if (!_initialized) return;
+      _preloaded = await _loadRewarded();
+    } finally {
+      _preloading = false;
+    }
+  }
+
+  static Future<RewardedAd?> _loadRewarded() {
     final loaded = Completer<RewardedAd?>();
     RewardedAd.load(
       adUnitId: rewardedUnitId,
       request: const AdRequest(),
       rewardedAdLoadCallback: RewardedAdLoadCallback(
-        onAdLoaded: (ad) => loaded.complete(ad),
-        onAdFailedToLoad: (_) => loaded.complete(null),
+        onAdLoaded: (ad) {
+          if (!loaded.isCompleted) loaded.complete(ad);
+        },
+        onAdFailedToLoad: (err) {
+          lastError = 'code=${err.code} ${err.message}';
+          debugPrint('[ZIRV ads] rewarded failed: $lastError');
+          if (!loaded.isCompleted) loaded.complete(null);
+        },
       ),
     );
-    final ad = await loaded.future.timeout(
+    return loaded.future.timeout(
       const Duration(seconds: 15),
       onTimeout: () => null,
     );
-    if (ad == null) return false;
+  }
 
-    final done = Completer<bool>();
+  /// Ödüllü reklam gösterir.
+  /// [RewardedResult.earned]: izlendi, ödül hak edildi.
+  /// [RewardedResult.skipped]: kullanıcı reklamı yarıda kapattı.
+  /// [RewardedResult.unavailable]: reklam yüklenemedi (stok yok, ağ, onay vb.).
+  static Future<RewardedResult> showRewarded() async {
+    if (!isSupported) return RewardedResult.unavailable;
+    await init();
+    if (!_initialized) {
+      // İlk başlatma başarısız olduysa bir kez daha dene.
+      _initFuture = null;
+      await init();
+      if (!_initialized) return RewardedResult.unavailable;
+    }
+
+    RewardedAd? ad = _preloaded;
+    _preloaded = null;
+    // Önceden yüklenmiş yoksa yükle; olmazsa bir kez daha dene.
+    ad ??= await _loadRewarded();
+    ad ??= await _loadRewarded();
+    if (ad == null) return RewardedResult.unavailable;
+
+    final done = Completer<RewardedResult>();
     bool earned = false;
     ad.fullScreenContentCallback = FullScreenContentCallback<RewardedAd>(
       onAdDismissedFullScreenContent: (ad) {
         ad.dispose();
-        if (!done.isCompleted) done.complete(earned);
+        if (!done.isCompleted) {
+          done.complete(earned ? RewardedResult.earned : RewardedResult.skipped);
+        }
+        preloadRewarded();
       },
-      onAdFailedToShowFullScreenContent: (ad, _) {
+      onAdFailedToShowFullScreenContent: (ad, err) {
+        lastError = 'show code=${err.code} ${err.message}';
         ad.dispose();
-        if (!done.isCompleted) done.complete(false);
+        if (!done.isCompleted) done.complete(RewardedResult.unavailable);
+        preloadRewarded();
       },
     );
     await ad.show(onUserEarnedReward: (_, __) => earned = true);
     return done.future;
   }
 }
+
+enum RewardedResult { earned, skipped, unavailable }
 
 /// Ekran genişliğine uyan, alta sabitlenen banner reklam.
 /// Reklam yüklenemezse hiç yer kaplamaz.

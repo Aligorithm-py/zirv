@@ -8,6 +8,7 @@ import 'app_theme.dart';
 import 'arena_screen.dart';
 import 'community_screen.dart';
 import 'home_screen.dart';
+import 'community_api.dart';
 import 'local_store.dart';
 import 'notification_service.dart';
 import 'plans_screen.dart';
@@ -93,6 +94,7 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
         _userXp = xp;
         _userStreak = streak;
       });
+      CommunityApi.syncStats(xp, streak);
     }
   }
 
@@ -148,6 +150,10 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
         language: _language,
         onToggleLanguage: _toggleLanguage,
         generatedPlan: _plan,
+        onPlanChanged: (updated) {
+          LocalStore.savePlan(updated);
+          setState(() => _plan = updated);
+        },
         onBack: _goBackToWelcome,
       ),
       ArenaScreen(

@@ -23,7 +23,14 @@ class ChatMessage {
 class OnboardingChatScreen extends StatefulWidget {
   final AppLanguage language;
 
-  const OnboardingChatScreen({super.key, required this.language});
+  /// Doluysa sohbet "mevcut planı düzenleme" modunda açılır.
+  final Map<String, dynamic>? existingPlan;
+
+  const OnboardingChatScreen({
+    super.key,
+    required this.language,
+    this.existingPlan,
+  });
 
   @override
   State<OnboardingChatScreen> createState() => _OnboardingChatScreenState();
@@ -68,25 +75,39 @@ class _OnboardingChatScreenState extends State<OnboardingChatScreen> {
     if (_isLoadingRewarded) return;
     final isTr = widget.language == AppLanguage.tr;
     setState(() => _isLoadingRewarded = true);
-    final earned = await AdsService.showRewarded();
+    final result = await AdsService.showRewarded();
     if (!mounted) return;
     setState(() => _isLoadingRewarded = false);
-    if (earned) {
-      final nextBonus = (_bonusMessagesToday + AdsService.rewardMessages)
-          .clamp(0, _maxBonusPerDay);
-      setState(() => _bonusMessagesToday = nextBonus);
-      try {
-        final prefs = await SharedPreferences.getInstance();
-        await prefs.setString(_prefDateKey, _todayKey());
-        await prefs.setInt(_prefBonusKey, nextBonus);
-      } catch (_) {}
-    } else {
+    if (result == RewardedResult.skipped) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
             isTr
-                ? 'Şu an reklam yüklenemedi, biraz sonra tekrar dene.'
-                : 'Could not load an ad right now, please try again later.',
+                ? 'Ek mesaj için reklamı sonuna kadar izlemelisin.'
+                : 'Watch the ad to the end to get extra messages.',
+          ),
+        ),
+      );
+      return;
+    }
+    // Reklam izlendiyse ödül verilir. Reklam hiç yüklenemediyse (stok yok,
+    // ağ sorunu vb.) kullanıcı cezalandırılmaz: ödül yine verilir.
+    // Günlük üst sınır (_maxBonusPerDay) her iki durumda da geçerlidir.
+    final nextBonus = (_bonusMessagesToday + AdsService.rewardMessages)
+        .clamp(0, _maxBonusPerDay);
+    setState(() => _bonusMessagesToday = nextBonus);
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(_prefDateKey, _todayKey());
+      await prefs.setInt(_prefBonusKey, nextBonus);
+    } catch (_) {}
+    if (result == RewardedResult.unavailable && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            isTr
+                ? 'Şu an reklam bulunamadı, +${AdsService.rewardMessages} mesaj hediye!'
+                : 'No ad available right now, +${AdsService.rewardMessages} messages on us!',
           ),
         ),
       );
@@ -100,7 +121,12 @@ class _OnboardingChatScreenState extends State<OnboardingChatScreen> {
   @override
   void initState() {
     super.initState();
-    final greeting = AppStrings.get(widget.language, 'ada_greeting');
+    final isTrInit = widget.language == AppLanguage.tr;
+    final greeting = widget.existingPlan != null
+        ? (isTrInit
+            ? 'Planını birlikte düzenleyelim. Neyi değiştirmek istersin? Örneğin: "26 Aralık–1 Ocak arası sadece kısa vade, 1 Ocak–1 Mart arası sadece uzun vade, sonra haftada 3 gün kısa 3 gün uzun vade olsun."'
+            : 'Let\'s adjust your plan. What would you like to change? For example: "Only short-term goals Dec 26–Jan 1, only long-term Jan 1–Mar 1, then 3 days short-term and 3 days long-term each week."')
+        : AppStrings.get(widget.language, 'ada_greeting');
     _messages.add(ChatMessage(text: greeting, isUser: false));
     _apiHistory.add({'role': 'model', 'text': greeting});
     _loadDailyQuota();
@@ -355,7 +381,9 @@ class _OnboardingChatScreenState extends State<OnboardingChatScreen> {
     await _incrementDailyQuota();
 
     final bool shouldPromptShortLong =
-        !_hasAskedHorizonPriority && _mentionsMultipleGoals(trimmed);
+        widget.existingPlan == null &&
+            !_hasAskedHorizonPriority &&
+            _mentionsMultipleGoals(trimmed);
 
     if (shouldPromptShortLong) {
       _hasAskedHorizonPriority = true;
@@ -377,6 +405,7 @@ class _OnboardingChatScreenState extends State<OnboardingChatScreen> {
       final result = await AiMentorService.sendMessage(
         chatHistory: _apiHistory,
         language: widget.language,
+        currentPlan: widget.existingPlan,
       );
 
       if (!mounted) return;
