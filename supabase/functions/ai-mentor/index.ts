@@ -32,13 +32,13 @@ function buildSystemPrompt(
   const planNote = currentPlan
     ? `
 MEVCUT PLAN (kullanıcı bunu DÜZENLEMEK istiyor):
-${JSON.stringify(currentPlan).slice(0, 6000)}
+${JSON.stringify(currentPlan).slice(0, 20000)}
 
 DÜZENLEME KURALLARI:
 - Bu bir düzenleme sohbeti. 1. ve 2. kurallardaki "hemen plan oluşturma / soru sor" kuralları burada GEÇERLİ DEĞİL.
 - Kullanıcının istediği değişiklik netse SORU SORMADAN planı güncelle ve TAM JSON'u (değişmeyen alanlar dahil) tekrar [PLAN_START]...[PLAN_END] arasında gönder.
 - Sadece istenen kısmı değiştir; başlıkları, görevleri ve aşamaları kullanıcı istemedikçe koru.
-- Mevcut plan eski biçimdeyse (goals yoksa) yanıtı yeni \`goals\` biçiminde ver: kısa ve uzun vade hedeflerini ayrı goals öğelerine çevir, stage_rotations içindeki görevleri tasks_tr/tasks_en olarak taşı.
+- Mevcut plan eski biçimdeyse (goals yoksa) yanıtı yeni \`goals\` biçiminde ver: kısa ve uzun vade hedeflerini ayrı goals öğelerine çevir, stage_rotations içindeki görevleri aylara (months) dağıtarak taşı.
 - Değişiklik belirsizse tek bir kısa soru sor.
 `
     : "";
@@ -59,7 +59,8 @@ KESİN KURALLAR:
   - \`periods\`: hedefin çalışılacağı tarih aralıkları ve o aralıktaki günler. Her öğe {"start": "YYYY-MM-DD", "end": "YYYY-MM-DD", "days": [..]}. Tarihleri BUGÜNÜN TARİHİ'ne göre hesapla. "Full" / "her gün" = [1,2,3,4,5,6,7].
   - Kullanıcı farklı dönemlerde farklı düzen isterse (örn. "26 Aralık-1 Ocak sadece kısa vade, 1 Ocak-1 Mart sadece uzun vade, sonra haftada 3 gün kısa 3 gün uzun") bunu ilgili hedeflerin \`periods\` listelerine AYNEN yansıt: bir hedefin çalışılmayacağı dönem için o hedefe period EKLEME. Kullanıcının söylediği gün sayısı ve dağılımı birebir tutmalı (örn. "3 gün kısa 3 gün uzun" → kısa [1,3,5], uzun [2,4,6]; kullanıcı belirli günler söylediyse onları kullan).
   - Bitiş tarihi söylenmeyen son dönem: hedef süresinin sonuna kadar (süre de yoksa 3 ay).
-  - \`tasks_tr\` / \`tasks_en\`: o hedefe özel, somut ve süreli 6-10 görev (örn. "TYT Matematik: 40 soru (45 dk)"). Genel/boş görev yazma. \`per_day\`: o hedef için günlük görev sayısı (genelde 2).
+  - \`months\`: hedefin süresindeki HER AY için bir öğe (en fazla 12; 1 aylık hedefe 1, 1 yıllık hedefe 12 öğe). Her öğe {"focus_tr": "o ayın odağı", "focus_en": "...", "tasks_tr": [3 görev], "tasks_en": [3 görev]}. Aylar kolaydan zora ilerlesin ve görevler her ay GERÇEKTEN farklı olsun (aynı görevi tekrar etme). Görevler somut ve süreli olsun (örn. "TYT Matematik: 40 soru (45 dk)").
+  - \`per_day\`: o hedef için günlük görev sayısı (genelde 2).
   - \`short_term_title_*\` alanına ilk kısa vade hedefini, \`long_term_title_*\` alanına ilk uzun vade hedefini yaz (yoksa boş bırak).
   - Plan oluştururken özet mesajında her hedefi ve dönemlerini tarihleriyle tek tek yaz ki kullanıcı doğru anlaşıldığını görsün.
   - JSON içindeki tüm başlık, tema ve görevleri hem \`_tr\` hem \`_en\` olarak üret.
@@ -82,8 +83,10 @@ KESİN KURALLAR:
         {"start": "2026-12-26", "end": "2027-01-01", "days": [1,2,3,4,5,6,7]},
         {"start": "2027-03-02", "end": "2027-06-20", "days": [1,3,5]}
       ],
-      "tasks_tr": ["Problemler: 30 soru (40 dk)", "Fonksiyonlar konu tekrarı (30 dk)", "TYT deneme analizi (30 dk)"],
-      "tasks_en": ["Word problems: 30 questions (40 min)", "Functions review (30 min)", "Mock exam review (30 min)"],
+      "months": [
+        {"focus_tr": "Temel konular", "focus_en": "Core topics", "tasks_tr": ["Sayılar: 30 soru (40 dk)", "Konu özeti çıkar (20 dk)", "Yanlış analizi (15 dk)"], "tasks_en": ["Numbers: 30 questions (40 min)", "Write a topic summary (20 min)", "Review mistakes (15 min)"]},
+        {"focus_tr": "Problemler", "focus_en": "Word problems", "tasks_tr": ["Problemler: 30 soru (40 dk)", "Süreli mini test (25 dk)", "Formül tekrarı (15 dk)"], "tasks_en": ["Word problems: 30 questions (40 min)", "Timed mini test (25 min)", "Formula review (15 min)"]}
+      ],
       "per_day": 2
     },
     {
@@ -92,15 +95,13 @@ KESİN KURALLAR:
         {"start": "2027-01-02", "end": "2027-03-01", "days": [1,2,3,4,5,6,7]},
         {"start": "2027-03-02", "end": "2027-12-12", "days": [2,4,6]}
       ],
-      "tasks_tr": ["Flutter: widget pratiği (45 dk)", "Algoritma sorusu çöz (30 dk)"],
-      "tasks_en": ["Flutter: widget practice (45 min)", "Solve an algorithm problem (30 min)"],
+      "months": [{"focus_tr": "Dart temelleri", "focus_en": "Dart basics", "tasks_tr": ["Dart: değişkenler ve fonksiyonlar (45 dk)", "Mini alıştırma (30 dk)", "Not çıkar (15 dk)"], "tasks_en": ["Dart: variables and functions (45 min)", "Mini exercise (30 min)", "Take notes (15 min)"]}],
       "per_day": 2
     },
     {
       "title_tr": "Spor", "title_en": "Fitness", "term": "short",
       "periods": [{"start": "2026-12-26", "end": "2027-03-26", "days": [2,4,7]}],
-      "tasks_tr": ["Koşu (30 dk)", "Ağırlık antrenmanı (40 dk)"],
-      "tasks_en": ["Run (30 min)", "Strength training (40 min)"],
+      "months": [{"focus_tr": "Kondisyon", "focus_en": "Conditioning", "tasks_tr": ["Koşu (30 dk)", "Ağırlık antrenmanı (40 dk)", "Esneme (15 dk)"], "tasks_en": ["Run (30 min)", "Strength training (40 min)", "Stretching (15 min)"]}],
       "per_day": 1
     }
   ],
@@ -125,7 +126,7 @@ async function callGemini(
       role: m.role === "user" ? "user" : "model",
       parts: [{ text: m.text }],
     })),
-    generationConfig: { temperature: 0.7, maxOutputTokens: 8192 },
+    generationConfig: { temperature: 0.7, maxOutputTokens: 16384 },
   });
 
   let lastStatus = 0;
@@ -137,7 +138,7 @@ async function callGemini(
           method: "POST",
           headers: { "Content-Type": "application/json", "x-goog-api-key": key },
           body,
-          signal: AbortSignal.timeout(25000),
+          signal: AbortSignal.timeout(55000),
         },
       );
       lastStatus = res.status;
@@ -172,7 +173,7 @@ async function callGroq(
     body: JSON.stringify({
       model: GROQ_MODEL,
       temperature: 0.7,
-      max_tokens: 4096,
+      max_tokens: 8192,
       messages: [
         { role: "system", content: system },
         ...history.map((m) => ({
