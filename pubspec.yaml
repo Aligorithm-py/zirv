@@ -2,7 +2,7 @@ name: become
 description: "Yapay zeka destekli kişisel gelişim ve anonim topluluk platformu."
 publish_to: 'none'
 
-version: 1.0.0+1
+version: 1.0.0+3
 
 environment:
   sdk: ^3.12.2
