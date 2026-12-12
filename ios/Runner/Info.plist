@@ -73,6 +73,8 @@
 		<string>UIInterfaceOrientationLandscapeLeft</string>
 		<string>UIInterfaceOrientationLandscapeRight</string>
 	</array>
+	<key>NSUserTrackingUsageDescription</key>
+	<string>Bu izin, ZİRV'i ücretsiz tutan reklamların senin için daha ilgili olmasını sağlar. İzin vermesen de uygulamayı aynı şekilde kullanabilirsin.</string>
 	<key>GADApplicationIdentifier</key>
 	<string>ca-app-pub-6609689995388381~8403938195</string>
 	<key>SKAdNetworkItems</key>
