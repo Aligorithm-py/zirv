@@ -1,14 +1,14 @@
 # ZİRV — Codemagic iOS derleme ve TestFlight yükleme
 # Gereken tek Codemagic ayarı:
 #   Team settings > Integrations > Developer Portal:
-#   App Store Connect API anahtarı, adı "ZIRV ASC"
+#   App Store Connect API anahtarı, adı "NaviXNewKey"
 workflows:
   ios-release:
     name: ZİRV iOS Release
     max_build_duration: 60
     instance_type: mac_mini_m2
     integrations:
-      app_store_connect: ZIRV ASC
+      app_store_connect: NaviXNewKey
     triggering:
       events:
         - push
