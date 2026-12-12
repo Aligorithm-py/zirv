@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
@@ -180,6 +181,49 @@ class CommunityApi {
     } catch (_) {}
   }
 
+  // ───────── Profil fotoğrafı ─────────
+
+  /// Herkese açıksa fotoğrafı yükler ve profile bağlar; gizliyse veya
+  /// fotoğraf yoksa sunucudan kaldırır. Profil henüz yoksa false döner.
+  static Future<bool> setAvatar(Uint8List? bytes, {required bool isPublic}) async {
+    if (!await ensureSession() || userId == null) return false;
+    final objectUrl = '$_base/storage/v1/object/avatars/$userId.jpg';
+    try {
+      String? url;
+      if (bytes != null && isPublic) {
+        final up = await http
+            .post(
+              Uri.parse(objectUrl),
+              headers: {
+                'apikey': SupabaseConfig.anonKey,
+                'Authorization': 'Bearer $_access',
+                'Content-Type': 'image/jpeg',
+                'x-upsert': 'true',
+              },
+              body: bytes,
+            )
+            .timeout(const Duration(seconds: 30));
+        if (up.statusCode >= 300) return false;
+        url = '$_base/storage/v1/object/public/avatars/$userId.jpg'
+            '?v=${DateTime.now().millisecondsSinceEpoch}';
+      } else {
+        await http
+            .delete(Uri.parse(objectUrl), headers: _authHeaders)
+            .timeout(_timeout);
+      }
+      final r = await http
+          .patch(
+            Uri.parse('$_base/rest/v1/profiles?id=eq.$userId'),
+            headers: {..._authHeaders, 'Prefer': 'return=minimal'},
+            body: jsonEncode({'avatar_url': url}),
+          )
+          .timeout(_timeout);
+      return r.statusCode < 300;
+    } catch (_) {
+      return false;
+    }
+  }
+
   // ───────── Akış ─────────
 
   static Future<List<Map<String, dynamic>>?> fetchFeed() async {
@@ -256,7 +300,7 @@ class CommunityApi {
       final r = await http
           .get(
             Uri.parse(
-                '$_base/rest/v1/profiles?select=id,username,display_name,xp,streak&order=xp.desc&limit=100'),
+                '$_base/rest/v1/profiles?select=id,username,display_name,xp,streak,avatar_url&order=xp.desc&limit=100'),
             headers: _authHeaders,
           )
           .timeout(_timeout);

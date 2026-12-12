@@ -13,6 +13,7 @@ class ArenaUser {
   final String badgeTr;
   final String badgeEn;
   final bool isCurrentUser;
+  final String? avatarUrl;
 
   const ArenaUser({
     required this.id,
@@ -21,6 +22,7 @@ class ArenaUser {
     required this.streak,
     required this.badgeTr,
     required this.badgeEn,
+    this.avatarUrl,
     this.isCurrentUser = false,
   });
 }
@@ -137,6 +139,10 @@ class _ArenaScreenState extends State<ArenaScreen> {
         streak: (r['streak'] as num?)?.toInt() ?? 0,
         badgeTr: 'ZİRV Üyesi',
         badgeEn: 'ZİRV Member',
+        avatarUrl: (r['avatar_url'] is String &&
+                (r['avatar_url'] as String).isNotEmpty)
+            ? r['avatar_url'] as String
+            : null,
       ));
     }
 
@@ -531,6 +537,8 @@ class _PodiumColumn extends StatelessWidget {
         CircleAvatar(
           radius: rank == 1 ? 24 : 20,
           backgroundColor: medalColor.withOpacity(0.22),
+          foregroundImage:
+              user.avatarUrl != null ? NetworkImage(user.avatarUrl!) : null,
           child: Text(
             user.name.isNotEmpty ? user.name[0].toUpperCase() : '?',
             style: GoogleFonts.plusJakartaSans(
@@ -629,6 +637,8 @@ class _RankRowTile extends StatelessWidget {
             backgroundColor: isMe
                 ? palette.sageGreen.withOpacity(0.18)
                 : palette.slateBlue.withOpacity(0.12),
+            foregroundImage:
+                user.avatarUrl != null ? NetworkImage(user.avatarUrl!) : null,
             child: Text(
               user.name.isNotEmpty ? user.name[0].toUpperCase() : '?',
               style: GoogleFonts.plusJakartaSans(

@@ -390,7 +390,7 @@ class _OnboardingChatScreenState extends State<OnboardingChatScreen> {
     }
 
     final String apiPromptText = shouldPromptShortLong
-        ? '$trimmed\n\n[Sistem Notu: Kullanıcı birden fazla hedeften bahsetti. Planı kurmadan önce kısa vadede öncelikli hedefinin hangisi olduğunu, uzun vadede hangi hedefin öne çıkacağını ve hedef tarihlerini netleştiren kısa, net sorular sor.]'
+        ? '$trimmed\n\n[Sistem Notu: Kullanıcı birden fazla hedeften bahsetti. Planı kurmadan önce saydığı HER hedefin kısa vade mi uzun vade mi olduğunu, hangi günlerde ve hangi tarih aralıklarında çalışılacağını netleştiren kısa sorular sor. Hiçbir hedefi atlama.]'
         : trimmed;
 
     setState(() {
@@ -416,8 +416,8 @@ class _OnboardingChatScreenState extends State<OnboardingChatScreen> {
           !finalReply.toLowerCase().contains('kısa vade') &&
           !finalReply.toLowerCase().contains('uzun vade')) {
         final extra = isTr
-            ? '\n\nAyrıca planı tam sana göre kurabilmem için şu ikisini de netleştirelim:\n• Kısa vadede öncelikli hedefin hangisi?\n• Uzun vadede hangi hedefin öne çıksın ve hedef tarihin nedir?'
-            : '\n\nTo tailor your plan accurately, let\'s also clarify:\n• Which goal is your short-term priority?\n• Which goal is your long-term focus, and what is your target date?';
+            ? '\n\nPlanı tam sana göre kurabilmem için her hedefin için şunları netleştirelim:\n• Kısa vade mi, uzun vade mi?\n• Hangi günlerde ve hangi tarih aralıklarında çalışmak istersin?'
+            : '\n\nTo tailor your plan, let\'s clarify for each of your goals:\n• Short-term or long-term?\n• Which days and date ranges do you want to work on it?';
         finalReply = '$finalReply$extra';
       }
 
@@ -455,6 +455,18 @@ class _OnboardingChatScreenState extends State<OnboardingChatScreen> {
       });
       _scrollToBottom();
     }
+  }
+
+  /// Düzenleme sohbetinde Ada'nın planını mevcut planla birleştirir:
+  /// başlangıç tarihi ve Ada'nın göndermediği alanlar korunur.
+  Map<String, dynamic> _mergeWithExisting(Map<String, dynamic> plan) {
+    final old = widget.existingPlan;
+    if (old == null || old.isEmpty) return plan;
+    final merged = <String, dynamic>{...old, ...plan};
+    if (plan['goals'] is List && !plan.containsKey('schedule_blocks')) {
+      merged.remove('schedule_blocks');
+    }
+    return merged;
   }
 
   @override
@@ -864,7 +876,7 @@ class _OnboardingChatScreenState extends State<OnboardingChatScreen> {
                       MaterialPageRoute(
                         builder: (context) => MainNavigationScreen(
                           initialLanguage: lang,
-                          generatedPlan: msg.generatedPlan,
+                          generatedPlan: _mergeWithExisting(msg.generatedPlan!),
                         ),
                       ),
                       (route) => false,

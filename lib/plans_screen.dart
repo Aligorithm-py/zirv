@@ -4,6 +4,7 @@ import 'app_strings.dart';
 import 'app_theme.dart';
 import 'local_store.dart';
 import 'onboarding_chat_screen.dart';
+import 'plan_engine.dart';
 import 'welcome_screen.dart';
 
 class PlansScreen extends StatefulWidget {
@@ -58,6 +59,9 @@ class _PlansScreenState extends State<PlansScreen> {
             .trim()
             .isNotEmpty ??
         false;
+    if (plan['goals'] is List && (plan['goals'] as List).isNotEmpty) {
+      return true;
+    }
     final hasRotations = plan['stage_rotations'] is Map &&
         (plan['stage_rotations'] as Map).isNotEmpty;
     final hasPhases = plan['progression_phases'] is List &&
@@ -158,448 +162,30 @@ class _PlansScreenState extends State<PlansScreen> {
     }
   }
 
-  List<int> _parseDaysList(dynamic raw, List<int> fallback) {
-    if (raw is List && raw.isNotEmpty) {
-      final parsed = raw
-          .map((e) => int.tryParse(e.toString()) ?? 0)
-          .where((d) => d >= 1 && d <= 7)
-          .toList();
-      if (parsed.isNotEmpty) return parsed;
-    }
-    return fallback;
-  }
-
-  DateTime? _parseDate(dynamic raw) {
-    if (raw == null) return null;
-    final d = DateTime.tryParse(raw.toString());
-    return d == null ? null : DateTime(d.year, d.month, d.day);
-  }
-
-  /// Plandaki tarih aralıklı dönemler (schedule_blocks), tarihe göre sıralı.
-  List<_ScheduleBlock> _scheduleBlocks([Map<String, dynamic>? plan]) {
-    final raw = (plan ?? widget.generatedPlan)?['schedule_blocks'];
-    if (raw is! List) return [];
-    final out = <_ScheduleBlock>[];
-    for (final b in raw) {
-      if (b is! Map) continue;
-      final start = _parseDate(b['start']);
-      final end = _parseDate(b['end']);
-      if (start == null || end == null || end.isBefore(start)) continue;
-      out.add(_ScheduleBlock(
-        start: start,
-        end: end,
-        shortDays: _parseDaysList(b['short_days'], const []),
-        longDays: _parseDaysList(b['long_days'], const []),
-      ));
-    }
-    out.sort((a, b) => a.start.compareTo(b.start));
-    return out;
-  }
-
-  _ScheduleBlock? _blockFor(List<_ScheduleBlock> blocks, DateTime day) {
-    for (final b in blocks) {
-      if (!day.isBefore(b.start) && !day.isAfter(b.end)) return b;
-    }
-    return null;
-  }
+  List<PlanGoal> get _goals => PlanEngine.goalsOf(widget.generatedPlan);
 
   void _populateSchedule() {
     _calendarTasks.clear();
     if (!_hasActivePlan) return;
 
-    final now = DateTime.now();
-    final startDate = _parseDate(widget.generatedPlan?['start_date']) ??
-        DateTime(now.year, now.month, now.day);
     final isTr = widget.language == AppLanguage.tr;
-    final blocks = _scheduleBlocks();
+    final goals = _goals;
+    final range = PlanEngine.rangeOf(goals);
+    if (range == null) return;
 
-    final int shortMonths =
-        (widget.generatedPlan?['short_term_months'] is int)
-            ? widget.generatedPlan!['short_term_months'] as int
-            : 3;
-    final int longMonths =
-        (widget.generatedPlan?['long_term_months'] is int)
-            ? widget.generatedPlan!['long_term_months'] as int
-            : 8;
-
-    final int maxMonths = shortMonths > longMonths ? shortMonths : longMonths;
-    int totalDays = (maxMonths * 30).clamp(30, 365);
-    if (blocks.isNotEmpty) {
-      final lastEnd = blocks.last.end;
-      final blockDays = lastEnd.difference(startDate).inDays + 1;
-      if (blockDays > totalDays) totalDays = blockDays.clamp(30, 730);
-    }
-
-    final shortEndDate =
-        DateTime(startDate.year, startDate.month + shortMonths, startDate.day);
-    final longEndDate =
-        DateTime(startDate.year, startDate.month + longMonths, startDate.day);
-
-    final activeDays = _parseDaysList(
-      widget.generatedPlan?['active_days'],
-      [1, 2, 4, 5],
-    );
-
-    final defaultLongDays = activeDays.length >= 2
-        ? [activeDays[activeDays.length ~/ 2], activeDays.last]
-        : activeDays;
-    final longDays = _parseDaysList(
-      widget.generatedPlan?['long_term_days'],
-      defaultLongDays,
-    );
-
-    final stageRotations =
-        widget.generatedPlan?['stage_rotations'] as Map<String, dynamic>?;
-
+    final totalDays = (range.end.difference(range.start).inDays + 1).clamp(1, 730);
+    final maxMonths = (totalDays / 30).ceil().clamp(1, 24);
     for (int i = 0; i < totalDays; i++) {
-      final current = startDate.add(Duration(days: i));
-      final key = _dateKey(current);
-      final weekday = current.weekday;
+      final current = range.start.add(Duration(days: i));
       final weekNum = (i ~/ 7) + 1;
-      final stage = _stageForDay(i, maxMonths);
-      final phase = _getPhaseInfo(i, maxMonths, isTr);
-
-      final block = _blockFor(blocks, current);
-      final bool isShortActive = block != null
-          ? block.shortDays.contains(weekday)
-          : (blocks.isEmpty || current.isBefore(blocks.first.start)
-                  ? !current.isAfter(shortEndDate)
-                  : true) &&
-              activeDays.contains(weekday);
-      final bool isLongActive = block != null
-          ? block.longDays.contains(weekday)
-          : (blocks.isEmpty || current.isBefore(blocks.first.start)
-                  ? !current.isAfter(longEndDate)
-                  : true) &&
-              longDays.contains(weekday);
-      // Bloklar tanımlıysa son bloktan sonrası boş kalır.
-      if (blocks.isNotEmpty && current.isAfter(blocks.last.end)) continue;
-
-      if (!isShortActive && !isLongActive) continue;
-
-      final List<dynamic> dayList = [];
-      final stageKey = stage.toString();
-      final List<dynamic>? pool = (stageRotations != null &&
-              stageRotations[stageKey] is List &&
-              (stageRotations[stageKey] as List).isNotEmpty)
-          ? stageRotations[stageKey] as List<dynamic>
-          : null;
-
-      final int rotationIdx = (weekNum + weekday) % (pool?.length ?? 4);
-
-      if (isShortActive) {
-        List<String> shortTitles = [];
-        if (pool != null) {
-          final block = pool[rotationIdx] as Map<String, dynamic>;
-          final listRaw = isTr ? block['short_tr'] : block['short_en'];
-          if (listRaw is List) {
-            shortTitles = listRaw.map((e) => e.toString()).toList();
-          }
-        }
-        if (shortTitles.isEmpty) {
-          shortTitles = _fallbackShortTasks(stage, weekNum, weekday, isTr);
-        }
-
-        for (int idx = 0; idx < shortTitles.length; idx++) {
-          dayList.add({
-            'title': shortTitles[idx],
-            'subtitle':
-                '${phase['title']} • ${isTr ? 'Hafta' : 'Week'} $weekNum',
-            'type': 'short_term',
-            'xp': 45 + (idx * 10) + ((stage - 1) * 10),
-            'completed': false,
-          });
-        }
-      }
-
-      if (isLongActive) {
-        List<String> longTitles = [];
-        if (pool != null) {
-          final block = pool[rotationIdx] as Map<String, dynamic>;
-          final listRaw = isTr ? block['long_tr'] : block['long_en'];
-          if (listRaw is List) {
-            longTitles = listRaw.map((e) => e.toString()).toList();
-          }
-        }
-        if (longTitles.isEmpty) {
-          longTitles = _fallbackLongTasks(stage, weekNum, weekday, isTr);
-        }
-
-        for (int idx = 0; idx < longTitles.length; idx++) {
-          dayList.add({
-            'title': longTitles[idx],
-            'subtitle':
-                '${phase['title']} • ${isTr ? 'Hafta' : 'Week'} $weekNum',
-            'type': 'long_term',
-            'xp': 70 + (idx * 15) + ((stage - 1) * 10),
-            'completed': false,
-          });
-        }
-      }
-
-      if (dayList.isNotEmpty) {
-        _calendarTasks[key] = dayList;
-      }
-    }
-  }
-
-  List<String> _fallbackShortTasks(
-      int stage, int weekNum, int weekday, bool isTr) {
-    final variant = (weekNum + weekday) % 4;
-    if (isTr) {
-      if (stage == 1) {
-        final list = [
-          [
-            'Temel Kelime Kartları & Örnek Cümleler (20 dk)',
-            'Yapı & Kavram Alıştırması (20 dk)'
-          ],
-          [
-            'B2 Seviye Kısa Makale Okuma (25 dk)',
-            'Yeni Kalıplarla Mini Yazma Pratiği (15 dk)'
-          ],
-          [
-            'Sesli Dinleme & Telaffuz Tekrarı (20 dk)',
-            'Gün Sonu 10 Soruluk Hızlı Test (10 dk)'
-          ],
-          [
-            'Günlük Konuşma Kalıpları & Sesli Özet (20 dk)',
-            'Hafta İçi Hata Defteri Kontrolü (15 dk)'
-          ],
-        ];
-        return list[variant];
-      } else if (stage == 2) {
-        final list = [
-          [
-            'B2+ Köşe Yazısı & Deyim Analizi (25 dk)',
-            '5 Dakikalık Hazırlıksız Konuşma (15 dk)'
-          ],
-          [
-            'Doğal Hızda Podcast Bölümü Dinleme (25 dk)',
-            'Ana Fikir & Argüman Çıkarma (15 dk)'
-          ],
-          [
-            'Bağlaçlar ve İleri Gramer Pratiği (20 dk)',
-            'Kısa Fikir Yazısı Üretimi (20 dk)'
-          ],
-          [
-            'Karşılıklı Diyalog & Tonlama Çalışması (20 dk)',
-            'Haftalık Kelime Pekiştirme Quizi (15 dk)'
-          ],
-        ];
-        return list[variant];
-      } else {
-        final list = [
-          [
-            'C1 Akademik Makale Okuma & Nüans Analizi (30 dk)',
-            'Eleştirel Özet Yazımı (20 dk)'
-          ],
-          [
-            'C1 Tartışma Videosu & Karşıt Görüş Üretme (25 dk)',
-            'İleri Eşdizimlilik (Collocation) Pratiği (20 dk)'
-          ],
-          [
-            'Soyut Konularda Akıcı Konuşma Provası (25 dk)',
-            'Üslup ve İfade Zenginleştirme (20 dk)'
-          ],
-          [
-            'C1 Okuma-Anlama Zamanlı Denemesi (30 dk)',
-            'Zorlu Kelimeler Tekrarı (15 dk)'
-          ],
-        ];
-        return list[variant];
-      }
-    } else {
-      if (stage == 1) {
-        final list = [
-          [
-            'Core Vocabulary Flashcards & Context (20 min)',
-            'Structure & Concept Drills (20 min)'
-          ],
-          [
-            'B2 Short Article Reading (25 min)',
-            'Mini Writing with Target Patterns (15 min)'
-          ],
-          [
-            'Audio Listening & Pronunciation Shadowing (20 min)',
-            '10-Question Quick Recall Quiz (10 min)'
-          ],
-          [
-            'Everyday Speaking Patterns & Voice Summary (20 min)',
-            'Mistake Log Review (15 min)'
-          ],
-        ];
-        return list[variant];
-      } else if (stage == 2) {
-        final list = [
-          [
-            'B2+ Op-Ed & Idioms Breakdown (25 min)',
-            '5-Minute Impromptu Speaking (15 min)'
-          ],
-          [
-            'Native-Speed Podcast Listening (25 min)',
-            'Main Argument & Thesis Extraction (15 min)'
-          ],
-          [
-            'Advanced Connectors & Grammar Drills (20 min)',
-            'Opinion Paragraph Writing (20 min)'
-          ],
-          [
-            'Dialogue Flow & Intonation Practice (20 min)',
-            'Weekly Vocabulary Quiz (15 min)'
-          ],
-        ];
-        return list[variant];
-      } else {
-        final list = [
-          [
-            'C1 Academic Article Reading & Nuance Analysis (30 min)',
-            'Critical Summary Writing (20 min)'
-          ],
-          [
-            'C1 Debate Video & Counter-Argument Drill (25 min)',
-            'Advanced Collocations Practice (20 min)'
-          ],
-          [
-            'Fluent Speaking on Abstract Topics (25 min)',
-            'Style & Tone Refinement (20 min)'
-          ],
-          [
-            'Timed C1 Reading Comprehension Set (30 min)',
-            'High-Level Vocabulary Review (15 min)'
-          ],
-        ];
-        return list[variant];
-      }
-    }
-  }
-
-  List<String> _fallbackLongTasks(
-      int stage, int weekNum, int weekday, bool isTr) {
-    final variant = (weekNum + weekday) % 4;
-    if (isTr) {
-      if (stage == 1) {
-        final list = [
-          [
-            'Uzun Vadeli Altyapı: Konu Haritası Çıkarma (35 dk)',
-            'Hafta $weekNum Öğrenme Notları (15 dk)'
-          ],
-          [
-            'B2 Uzun Metin Okuma & Kelime Havuzu (35 dk)',
-            'Sesli Özet Kaydı ve Dinleme (15 dk)'
-          ],
-          [
-            'Kapsamlı Dil Bilgisi Uygulama Seti (35 dk)',
-            'Eksik Konu Belirleme Analizi (15 dk)'
-          ],
-          [
-            'Hafta $weekNum Mini Proje: Kendi Hikayeni Yaz (40 dk)',
-            'Gelişim Puanı Değerlendirmesi (15 dk)'
-          ],
-        ];
-        return list[variant];
-      } else if (stage == 2) {
-        final list = [
-          [
-            'Belgesel / Konferans Konuşması Analizi (40 dk)',
-            'Kritik Kavramlarla Kompozisyon (20 dk)'
-          ],
-          [
-            'Gerçek Hayat Senaryosu: Sunum Provası (40 dk)',
-            'Akıcılık ve Hız Öz Değerlendirmesi (15 dk)'
-          ],
-          [
-            'B2+ Çok Kaynaklı Okuma Karşılaştırması (40 dk)',
-            'Hafta $weekNum Strateji Güncellemesi (15 dk)'
-          ],
-          [
-            'Uzun Soluklu Dinleme & Not Tutma Pratiği (40 dk)',
-            'Öğrenilen İfadelerle Diyalog Yazımı (20 dk)'
-          ],
-        ];
-        return list[variant];
-      } else {
-        final list = [
-          [
-            'C1+ Ustalık: Akademik Makale Sentezi (45 dk)',
-            'İleri Düzey Argüman Sunumu (20 dk)'
-          ],
-          [
-            'Kapsamlı Vaka Analizi & Rapor Yazımı (45 dk)',
-            'Dil Doğallığı ve Nüans Kontrolü (15 dk)'
-          ],
-          [
-            'C1 Tam Kapsamlı Simülasyon & Zaman Yönetimi (50 dk)',
-            'Hata Analizi ve İnce Ayar (15 dk)'
-          ],
-          [
-            'Uzun Vadeli Bitirme Çıktısı: Özgün Proje (45 dk)',
-            'Hafta $weekNum Ustalık Değerlendirmesi (15 dk)'
-          ],
-        ];
-        return list[variant];
-      }
-    } else {
-      if (stage == 1) {
-        final list = [
-          [
-            'Long-Term Foundation: Topic Mind-Mapping (35 min)',
-            'Week $weekNum Study Notes (15 min)'
-          ],
-          [
-            'B2 Long Passage Reading & Word Bank (35 min)',
-            'Voice Summary Recording & Playback (15 min)'
-          ],
-          [
-            'Comprehensive Grammar Application Set (35 min)',
-            'Weak-Spot Identification Check (15 min)'
-          ],
-          [
-            'Week $weekNum Mini Project: Write Your Story (40 min)',
-            'Progress Score Evaluation (15 min)'
-          ],
-        ];
-        return list[variant];
-      } else if (stage == 2) {
-        final list = [
-          [
-            'Documentary / Keynote Talk Breakdown (40 min)',
-            'Essay Writing with Key Concepts (20 min)'
-          ],
-          [
-            'Real-World Scenario: Presentation Rehearsal (40 min)',
-            'Fluency & Pacing Self-Review (15 min)'
-          ],
-          [
-            'B2+ Multi-Source Reading Comparison (40 min)',
-            'Week $weekNum Strategy Update (15 min)'
-          ],
-          [
-            'Extended Listening & Note-Taking Drill (40 min)',
-            'Dialogue Writing with New Idioms (20 min)'
-          ],
-        ];
-        return list[variant];
-      } else {
-        final list = [
-          [
-            'C1+ Mastery: Academic Paper Synthesis (45 min)',
-            'Advanced Argument Pitch (20 min)'
-          ],
-          [
-            'In-Depth Case Analysis & Report Writing (45 min)',
-            'Naturalness & Nuance Audit (15 min)'
-          ],
-          [
-            'C1 Full Simulation & Time Management (50 min)',
-            'Error Analysis & Fine-Tuning (15 min)'
-          ],
-          [
-            'Long-Term Capstone Output: Original Project (45 min)',
-            'Week $weekNum Mastery Review (15 min)'
-          ],
-        ];
-        return list[variant];
-      }
+      final dayList = PlanEngine.tasksForDate(
+        goals,
+        current,
+        isTr,
+        subtitle: (_) =>
+            '${_getPhaseInfo(i, maxMonths, isTr)['title']} • ${isTr ? 'Hafta' : 'Week'} $weekNum',
+      );
+      if (dayList.isNotEmpty) _calendarTasks[_dateKey(current)] = dayList;
     }
   }
 
@@ -664,22 +250,22 @@ class _PlansScreenState extends State<PlansScreen> {
     final now = DateTime.now();
     final today = DateTime(now.year, now.month, now.day);
 
-    // Mevcut blokları düzenlenebilir kopyaya al; yoksa mevcut düzenden tek blok oluştur.
-    final blocks = _scheduleBlocks()
-        .map((b) => _ScheduleBlock(
-              start: b.start,
-              end: b.end,
-              shortDays: [...b.shortDays],
-              longDays: [...b.longDays],
-            ))
-        .toList();
-    if (blocks.isEmpty) {
-      blocks.add(_ScheduleBlock(
-        start: today,
-        end: DateTime(today.year, today.month + 3, today.day),
-        shortDays: _parseDaysList(widget.generatedPlan?['active_days'], [1, 2, 4, 5]),
-        longDays: _parseDaysList(widget.generatedPlan?['long_term_days'], [2, 5]),
-      ));
+    // Hedefleri düzenlenebilir kopyaya al.
+    final goals = _goals.map((g) => g.copy()).toList();
+    final titleCtrls = [
+      for (final g in goals) TextEditingController(text: g.title(isTr)),
+    ];
+
+    PlanPeriod newPeriod(PlanGoal g) {
+      final last = g.periods.isEmpty
+          ? today.subtract(const Duration(days: 1))
+          : g.periods.last.end;
+      final start = last.add(const Duration(days: 1));
+      return PlanPeriod(
+        start: start,
+        end: DateTime(start.year, start.month + 1, start.day),
+        days: const [1, 3, 5],
+      );
     }
 
     showModalBottomSheet(
@@ -694,10 +280,9 @@ class _PlansScreenState extends State<PlansScreen> {
                 runSpacing: 6,
                 children: List.generate(7, (i) {
                   final d = i + 1;
-                  final on = days.contains(d);
                   return FilterChip(
                     label: Text(dayNames[i]),
-                    selected: on,
+                    selected: days.contains(d),
                     showCheckmark: false,
                     selectedColor: accent.withValues(alpha: 0.25),
                     onSelected: (v) => setSheet(() {
@@ -707,6 +292,107 @@ class _PlansScreenState extends State<PlansScreen> {
                   );
                 }),
               );
+
+          Widget goalCard(int gi) {
+            final g = goals[gi];
+            final accent = g.isLong
+                ? (palette.isDark ? _longAccentDark : _longAccent)
+                : (palette.isDark ? _shortAccentDark : _shortAccent);
+            return Container(
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: palette.surface,
+                borderRadius: BorderRadius.circular(16),
+                border: Border.all(color: accent.withValues(alpha: 0.5)),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Expanded(
+                        child: TextField(
+                          controller: titleCtrls[gi],
+                          style: TextStyle(
+                              fontWeight: FontWeight.w800, color: accent),
+                          decoration: InputDecoration(
+                            isDense: true,
+                            labelText: isTr
+                                ? '${gi + 1}. hedef'
+                                : 'Goal ${gi + 1}',
+                          ),
+                        ),
+                      ),
+                      if (goals.length > 1)
+                        IconButton(
+                          tooltip: isTr ? 'Hedefi sil' : 'Delete goal',
+                          icon: const Icon(Icons.delete_outline_rounded),
+                          onPressed: () => setSheet(() {
+                            goals.removeAt(gi);
+                            titleCtrls.removeAt(gi);
+                          }),
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: 6),
+                  Wrap(spacing: 8, children: [
+                    ChoiceChip(
+                      label: Text(isTr ? 'Kısa vade' : 'Short-term'),
+                      selected: !g.isLong,
+                      onSelected: (_) => setSheet(() => g.term = 'short'),
+                    ),
+                    ChoiceChip(
+                      label: Text(isTr ? 'Uzun vade' : 'Long-term'),
+                      selected: g.isLong,
+                      onSelected: (_) => setSheet(() => g.term = 'long'),
+                    ),
+                  ]),
+                  const SizedBox(height: 6),
+                  for (int pi = 0; pi < g.periods.length; pi++) ...[
+                    Row(
+                      children: [
+                        Expanded(
+                          child: TextButton.icon(
+                            icon: const Icon(Icons.date_range_rounded, size: 18),
+                            label: Text(
+                                '${_fmtDate(g.periods[pi].start)} – ${_fmtDate(g.periods[pi].end)}'),
+                            onPressed: () async {
+                              final p = g.periods[pi];
+                              final r = await showDateRangePicker(
+                                context: ctx,
+                                firstDate: DateTime(today.year - 1),
+                                lastDate: DateTime(today.year + 3),
+                                initialDateRange:
+                                    DateTimeRange(start: p.start, end: p.end),
+                              );
+                              if (r != null) {
+                                setSheet(() {
+                                  p.start = r.start;
+                                  p.end = r.end;
+                                });
+                              }
+                            },
+                          ),
+                        ),
+                        IconButton(
+                          icon: const Icon(Icons.close_rounded, size: 18),
+                          onPressed: () =>
+                              setSheet(() => g.periods.removeAt(pi)),
+                        ),
+                      ],
+                    ),
+                    dayChips(g.periods[pi].days, accent),
+                    const SizedBox(height: 8),
+                  ],
+                  TextButton.icon(
+                    icon: const Icon(Icons.add_rounded, size: 18),
+                    label: Text(isTr ? 'Dönem ekle' : 'Add period'),
+                    onPressed: () => setSheet(() => g.periods.add(newPeriod(g))),
+                  ),
+                ],
+              ),
+            );
+          }
 
           return Padding(
             padding: EdgeInsets.only(
@@ -733,111 +419,69 @@ class _PlansScreenState extends State<PlansScreen> {
                   const SizedBox(height: 4),
                   Text(
                     isTr
-                        ? 'Her dönem için kısa ve uzun vade günlerini seç. Boş bırakılan tür o dönemde gösterilmez.'
-                        : 'Pick short- and long-term days for each period. An empty row means none in that period.',
+                        ? 'Her hedef için tarih aralıklarını ve çalışacağın günleri seç. Seçili gün yoksa hedef o dönemde görünmez.'
+                        : 'Pick date ranges and days for each goal. With no days selected the goal is hidden in that period.',
                     style: TextStyle(color: palette.textSecondary, fontSize: 13),
                   ),
                   const SizedBox(height: 12),
                   Flexible(
                     child: ListView.separated(
                       shrinkWrap: true,
-                      itemCount: blocks.length,
-                      separatorBuilder: (_, __) => const SizedBox(height: 10),
-                      itemBuilder: (_, i) {
-                        final b = blocks[i];
-                        return Container(
-                          padding: const EdgeInsets.all(12),
-                          decoration: BoxDecoration(
-                            color: palette.surface,
-                            borderRadius: BorderRadius.circular(16),
-                            border: Border.all(color: palette.border),
-                          ),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Row(
-                                children: [
-                                  Expanded(
-                                    child: TextButton.icon(
-                                      icon: const Icon(Icons.date_range_rounded, size: 18),
-                                      label: Text('${_fmtDate(b.start)} – ${_fmtDate(b.end)}'),
-                                      onPressed: () async {
-                                        final r = await showDateRangePicker(
-                                          context: ctx,
-                                          firstDate: DateTime(today.year - 1),
-                                          lastDate: DateTime(today.year + 3),
-                                          initialDateRange:
-                                              DateTimeRange(start: b.start, end: b.end),
-                                        );
-                                        if (r != null) {
-                                          setSheet(() {
-                                            b.start = r.start;
-                                            b.end = r.end;
-                                          });
-                                        }
-                                      },
-                                    ),
-                                  ),
-                                  if (blocks.length > 1)
-                                    IconButton(
-                                      icon: const Icon(Icons.delete_outline_rounded),
-                                      onPressed: () => setSheet(() => blocks.removeAt(i)),
-                                    ),
-                                ],
-                              ),
-                              Text(isTr ? 'Kısa vade günleri' : 'Short-term days',
-                                  style: TextStyle(
-                                      fontWeight: FontWeight.w700,
-                                      color: palette.isDark ? _shortAccentDark : _shortAccent)),
-                              const SizedBox(height: 4),
-                              dayChips(b.shortDays,
-                                  palette.isDark ? _shortAccentDark : _shortAccent),
-                              const SizedBox(height: 8),
-                              Text(isTr ? 'Uzun vade günleri' : 'Long-term days',
-                                  style: TextStyle(
-                                      fontWeight: FontWeight.w700,
-                                      color: palette.isDark ? _longAccentDark : _longAccent)),
-                              const SizedBox(height: 4),
-                              dayChips(b.longDays,
-                                  palette.isDark ? _longAccentDark : _longAccent),
-                            ],
-                          ),
-                        );
-                      },
+                      itemCount: goals.length,
+                      separatorBuilder: (_, _) => const SizedBox(height: 10),
+                      itemBuilder: (_, gi) => goalCard(gi),
                     ),
                   ),
                   const SizedBox(height: 8),
                   OutlinedButton.icon(
-                    icon: const Icon(Icons.add_rounded),
-                    label: Text(isTr ? 'Dönem ekle' : 'Add period'),
+                    icon: const Icon(Icons.flag_rounded),
+                    label: Text(isTr ? 'Hedef ekle' : 'Add goal'),
                     onPressed: () => setSheet(() {
-                      final last = blocks.isEmpty ? today.subtract(const Duration(days: 1)) : blocks.last.end;
-                      final start = last.add(const Duration(days: 1));
-                      blocks.add(_ScheduleBlock(
-                        start: start,
-                        end: DateTime(start.year, start.month + 1, start.day),
-                        shortDays: [1, 3, 5],
-                        longDays: [2, 4, 6],
+                      final g = PlanGoal(
+                        titleTr: '',
+                        titleEn: '',
+                        term: 'short',
+                        periods: [],
+                        tasksTr: [],
+                        tasksEn: [],
+                      );
+                      g.periods.add(PlanPeriod(
+                        start: today,
+                        end: DateTime(today.year, today.month + 3, today.day),
+                        days: const [1, 3, 5],
                       ));
+                      goals.add(g);
+                      titleCtrls.add(TextEditingController());
                     }),
                   ),
                   const SizedBox(height: 8),
                   ElevatedButton(
                     onPressed: () {
-                      blocks.sort((a, b) => a.start.compareTo(b.start));
-                      final updated = Map<String, dynamic>.from(widget.generatedPlan ?? {});
-                      updated['schedule_blocks'] = blocks
-                          .map((b) => {
-                                'start': _dateKey(b.start),
-                                'end': _dateKey(b.end),
-                                'short_days': b.shortDays,
-                                'long_days': b.longDays,
-                              })
-                          .toList();
+                      for (int i = 0; i < goals.length; i++) {
+                        final t = titleCtrls[i].text.trim();
+                        if (t.isEmpty) continue;
+                        if (isTr) {
+                          goals[i].titleTr = t;
+                          if (goals[i].titleEn.isEmpty) goals[i].titleEn = t;
+                        } else {
+                          goals[i].titleEn = t;
+                          if (goals[i].titleTr.isEmpty) goals[i].titleTr = t;
+                        }
+                      }
+                      goals.removeWhere(
+                          (g) => g.titleTr.isEmpty && g.titleEn.isEmpty);
+                      for (final g in goals) {
+                        g.periods.sort((a, b) => a.start.compareTo(b.start));
+                      }
+                      final updated =
+                          Map<String, dynamic>.from(widget.generatedPlan ?? {});
+                      updated['goals'] = PlanEngine.goalsToJson(goals);
+                      updated.remove('schedule_blocks');
                       Navigator.pop(ctx);
                       widget.onPlanChanged?.call(updated);
                       ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-                        content: Text(isTr ? 'Program güncellendi.' : 'Schedule updated.'),
+                        content: Text(
+                            isTr ? 'Program güncellendi.' : 'Schedule updated.'),
                       ));
                     },
                     child: Text(isTr ? 'Kaydet' : 'Save'),
@@ -1242,10 +886,23 @@ class _PlansScreenState extends State<PlansScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Row(
-                    children: [
-                      Expanded(
-                        child: _GoalLegendCard(
+                  Builder(builder: (_) {
+                    final goals = _goals;
+                    final cards = <Widget>[
+                      for (final g in goals)
+                        _GoalLegendCard(
+                          bgColor: g.isLong ? longBg : shortBg,
+                          accentColor: g.isLong ? longAccent : shortAccent,
+                          titleColor: palette.textPrimary,
+                          badge: g.isLong
+                              ? (isTr ? 'Uzun Vade' : 'Long-Term')
+                              : (isTr ? 'Kısa Vade' : 'Short-Term'),
+                          title: g.title(isTr),
+                        ),
+                    ];
+                    if (cards.isEmpty) {
+                      cards.addAll([
+                        _GoalLegendCard(
                           bgColor: shortBg,
                           accentColor: shortAccent,
                           titleColor: palette.textPrimary,
@@ -1254,10 +911,7 @@ class _PlansScreenState extends State<PlansScreen> {
                               : 'Short-Term ($shortMonths Mo)',
                           title: shortTitle.toString(),
                         ),
-                      ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: _GoalLegendCard(
+                        _GoalLegendCard(
                           bgColor: longBg,
                           accentColor: longAccent,
                           titleColor: palette.textPrimary,
@@ -1266,9 +920,28 @@ class _PlansScreenState extends State<PlansScreen> {
                               : 'Long-Term ($longMonths Mo)',
                           title: longTitle.toString(),
                         ),
-                      ),
-                    ],
-                  ),
+                      ]);
+                    }
+                    return Column(
+                      children: [
+                        for (int i = 0; i < cards.length; i += 2)
+                          Padding(
+                            padding: EdgeInsets.only(top: i == 0 ? 0 : 12),
+                            child: Row(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Expanded(child: cards[i]),
+                                const SizedBox(width: 12),
+                                Expanded(
+                                    child: i + 1 < cards.length
+                                        ? cards[i + 1]
+                                        : const SizedBox()),
+                              ],
+                            ),
+                          ),
+                      ],
+                    );
+                  }),
                   const SizedBox(height: 14),
                   Container(
                     width: double.infinity,
@@ -1885,20 +1558,4 @@ class _GoalLegendCard extends StatelessWidget {
       ),
     );
   }
-}
-
-/// Tarih aralıklı program dönemi.
-class _ScheduleBlock {
-  DateTime start;
-  DateTime end;
-  final List<int> shortDays;
-  final List<int> longDays;
-
-  _ScheduleBlock({
-    required this.start,
-    required this.end,
-    required List<int> shortDays,
-    required List<int> longDays,
-  })  : shortDays = [...shortDays],
-        longDays = [...longDays];
 }

@@ -5,6 +5,7 @@ import 'app_theme.dart';
 import 'local_store.dart';
 import 'notification_service.dart';
 import 'onboarding_chat_screen.dart';
+import 'plan_engine.dart';
 import 'welcome_screen.dart';
 
 class HomeScreen extends StatefulWidget {
@@ -39,6 +40,9 @@ class _HomeScreenState extends State<HomeScreen> {
 
     final rawTasks = plan['daily_tasks'];
     if (rawTasks is List && rawTasks.isNotEmpty) return true;
+    if (plan['goals'] is List && (plan['goals'] as List).isNotEmpty) {
+      return true;
+    }
 
     final hasGoalTitle = (plan['short_term_title_tr'] ??
                 plan['short_term_title_en'] ??
@@ -52,18 +56,6 @@ class _HomeScreenState extends State<HomeScreen> {
         false;
 
     return hasGoalTitle;
-  }
-
-  List<int> get _taskDays {
-    final rawDays = widget.generatedPlan?['task_days'];
-    if (rawDays is List && rawDays.isNotEmpty) {
-      final parsed = rawDays
-          .map((d) => int.tryParse(d.toString()) ?? -1)
-          .where((d) => d >= 1 && d <= 7)
-          .toList();
-      if (parsed.isNotEmpty) return parsed;
-    }
-    return const [1, 2, 3, 4, 5, 6, 7];
   }
 
   @override
@@ -104,9 +96,31 @@ class _HomeScreenState extends State<HomeScreen> {
     }
 
     final isTr = widget.language == AppLanguage.tr;
-    final rawTasks = widget.generatedPlan?['daily_tasks'] as List<dynamic>?;
+    final now = DateTime.now();
+    final todayKey = LocalStore.dayKey(now);
 
-    if (rawTasks != null && rawTasks.isNotEmpty) {
+    // Bugünün görevleri takvimle aynı kaynaktan gelir: önce kullanıcının
+    // takvimde yaptığı değişiklikler, yoksa planın o güne düşen görevleri.
+    final override = LocalStore.loadCalendarOverrides()[todayKey];
+    final goals = PlanEngine.goalsOf(widget.generatedPlan);
+    final List<dynamic>? scheduled = override ??
+        (goals.isNotEmpty ? PlanEngine.tasksForDate(goals, now, isTr) : null);
+    final rawTasks = scheduled == null
+        ? widget.generatedPlan?['daily_tasks'] as List<dynamic>?
+        : null;
+
+    if (scheduled != null) {
+      for (final t in scheduled) {
+        if (t is! Map) continue;
+        final title = (t['title'] ?? '').toString().trim();
+        if (title.isEmpty) continue;
+        _tasks.add({
+          'title': title,
+          'xp': (t['xp'] is int) ? t['xp'] as int : 50,
+          'completed': t['completed'] == true,
+        });
+      }
+    } else if (rawTasks != null && rawTasks.isNotEmpty) {
       for (final t in rawTasks) {
         if (t is Map) {
           final map = Map<String, dynamic>.from(t);
@@ -159,10 +173,11 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   void _syncTaskNotifications() {
-    NotificationService.syncTaskReminders(
+    NotificationService.syncDailyMotivation(
       language: widget.language,
-      tasks: _tasks,
-      taskDays: _taskDays,
+      plan: widget.generatedPlan,
+      todayTotal: _tasks.length,
+      todayDone: _tasks.where((t) => t['completed'] == true).length,
     );
   }
 
@@ -255,6 +270,33 @@ class _HomeScreenState extends State<HomeScreen> {
                     ],
                   ),
                 ),
+              ),
+              const SizedBox(height: 4),
+              SizedBox(
+                width: double.infinity,
+                child: OutlinedButton.icon(
+                  icon: const Icon(Icons.notifications_active_rounded),
+                  label: Text(isTr ? 'Test bildirimi gönder' : 'Send test notification'),
+                  onPressed: () async {
+                    final ok = await NotificationService.showTestNotification(
+                        widget.language);
+                    if (!context.mounted) return;
+                    if (!ok) {
+                      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+                        content: Text(isTr
+                            ? 'Bildirim gösterilemedi. Ayarlar > ZİRV > Bildirimler\'den izin ver.'
+                            : 'Could not show a notification. Allow it in Settings > ZİRV > Notifications.'),
+                      ));
+                    }
+                  },
+                ),
+              ),
+              const SizedBox(height: 6),
+              Text(
+                isTr
+                    ? 'Test bildirimi gelmezse telefonunun Ayarlar > ZİRV > Bildirimler bölümünden izni aç.'
+                    : 'If no test notification appears, enable it in Settings > ZİRV > Notifications.',
+                style: TextStyle(fontSize: 12, color: sheetPalette.textSecondary),
               ),
             ],
           ),
@@ -548,7 +590,23 @@ class _HomeScreenState extends State<HomeScreen> {
             ),
             const SizedBox(height: 28),
 
-            if (_tasks.isEmpty)
+            if (_tasks.isEmpty && _hasActivePlan)
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(20),
+                decoration: BoxDecoration(
+                  color: palette.surface,
+                  borderRadius: BorderRadius.circular(20),
+                  border: Border.all(color: palette.border),
+                ),
+                child: Text(
+                  isTr
+                      ? 'Bugün programında görev yok. Dinlen, yarın devam!'
+                      : 'No tasks scheduled today. Rest up and continue tomorrow!',
+                  style: TextStyle(color: palette.textSecondary, fontSize: 15),
+                ),
+              )
+            else if (_tasks.isEmpty)
               _EmptyMentorCard(isTr: isTr, onTap: _openMentor)
             else ...[
               Row(

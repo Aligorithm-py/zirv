@@ -1,5 +1,6 @@
 import 'dart:typed_data';
 import 'package:flutter/material.dart';
+import 'package:image_picker/image_picker.dart';
 import 'community_api.dart';
 import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
@@ -225,11 +226,35 @@ class _ProfileScreenState extends State<ProfileScreen> {
     return '${date.day} $monthStr ${date.year}';
   }
 
+  /// Telefonun galerisinden profil fotoğrafı seçer (küçültülmüş JPEG).
+  Future<Uint8List?> _pickAvatar(bool isTr) async {
+    try {
+      final file = await ImagePicker().pickImage(
+        source: ImageSource.gallery,
+        maxWidth: 512,
+        maxHeight: 512,
+        imageQuality: 80,
+      );
+      if (file == null) return null;
+      return await file.readAsBytes();
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text(isTr
+              ? 'Fotoğraflara erişilemedi. Ayarlar > ZİRV > Fotoğraflar\'dan izin ver.'
+              : 'Could not access photos. Allow it in Settings > ZİRV > Photos.'),
+        ));
+      }
+      return null;
+    }
+  }
+
   void _openEditProfileSheet(bool isTr, BecomePalette palette) {
     final nameController = TextEditingController(text: _displayName);
     final usernameController = TextEditingController(text: _username);
     final bioController = TextEditingController(text: _bio);
     Uint8List? tempBytes = _avatarBytes;
+    bool tempPublic = LocalStore.avatarPublic;
     String? usernameError;
 
     showModalBottomSheet(
@@ -277,7 +302,14 @@ class _ProfileScreenState extends State<ProfileScreen> {
                       children: [
                         Stack(
                           children: [
-                            CircleAvatar(
+                            GestureDetector(
+                              onTap: () async {
+                                final picked = await _pickAvatar(isTr);
+                                if (picked != null) {
+                                  setModalState(() => tempBytes = picked);
+                                }
+                              },
+                              child: CircleAvatar(
                               radius: 42,
                               backgroundColor:
                                   sheetPalette.slateBlue.withOpacity(0.14),
@@ -298,29 +330,20 @@ class _ProfileScreenState extends State<ProfileScreen> {
                                     )
                                   : null,
                             ),
-                            if (tempBytes != null)
+                            ),
                             Positioned(
                               bottom: 0,
                               right: 0,
                               child: GestureDetector(
-                                onTap: () {
-                                  setModalState(() {
-                                    if (tempBytes != null) {
-                                      tempBytes = null;
-                                    } else {
-                                      ScaffoldMessenger.of(context)
-                                          .showSnackBar(
-                                        SnackBar(
-                                          behavior: SnackBarBehavior.floating,
-                                          content: Text(
-                                            isTr
-                                                ? 'Cihazdan resim seçmek için file_picker bağlayabilirsin.'
-                                                : 'Connect file_picker to select an image from your device.',
-                                          ),
-                                        ),
-                                      );
-                                    }
-                                  });
+                                onTap: () async {
+                                  if (tempBytes != null) {
+                                    setModalState(() => tempBytes = null);
+                                    return;
+                                  }
+                                  final picked = await _pickAvatar(isTr);
+                                  if (picked != null) {
+                                    setModalState(() => tempBytes = picked);
+                                  }
                                 },
                                 child: Container(
                                   padding: const EdgeInsets.all(7),
@@ -342,7 +365,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
                         ),
                         const SizedBox(height: 6),
                         Text(
-                          isTr ? 'Profil Fotoğrafı' : 'Profile Photo',
+                          isTr
+                              ? 'Fotoğraf seçmek için dokun'
+                              : 'Tap to choose a photo',
                           style: GoogleFonts.plusJakartaSans(
                             fontSize: 12,
                             fontWeight: FontWeight.w600,
@@ -352,7 +377,32 @@ class _ProfileScreenState extends State<ProfileScreen> {
                       ],
                     ),
                   ),
-                  const SizedBox(height: 16),
+                  const SizedBox(height: 8),
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    value: tempPublic,
+                    onChanged: (v) => setModalState(() => tempPublic = v),
+                    title: Text(
+                      isTr ? 'Fotoğrafım herkese açık' : 'Photo visible to everyone',
+                      style: GoogleFonts.plusJakartaSans(
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.w700,
+                        color: sheetPalette.textPrimary,
+                      ),
+                    ),
+                    subtitle: Text(
+                      tempPublic
+                          ? (isTr
+                              ? 'Toplulukta ve Arena\'da diğer kullanıcılar görür.'
+                              : 'Others see it in Community and Arena.')
+                          : (isTr
+                              ? 'Gizli: sadece sen görürsün, diğerleri baş harfini görür.'
+                              : 'Private: only you see it, others see your initial.'),
+                      style: TextStyle(
+                          fontSize: 12, color: sheetPalette.textSecondary),
+                    ),
+                  ),
+                  const SizedBox(height: 8),
                   Text(
                     isTr ? 'Ad Soyad / Görünen İsim' : 'Display Name',
                     style: GoogleFonts.plusJakartaSans(
@@ -538,6 +588,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
                           _bio = cleanBio;
                           _avatarBytes = tempBytes;
                         });
+
+                        LocalStore.setAvatarPublic(tempPublic);
+                        CommunityApi.setAvatar(tempBytes, isPublic: tempPublic);
 
                         widget.onProfileUpdated?.call(
                           username: _username,

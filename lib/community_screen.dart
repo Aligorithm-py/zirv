@@ -23,6 +23,7 @@ class CommunityPost {
   final List<CommunityComment> comments;
   final bool isCurrentUser;
   final int? createdAtMs;
+  final String? avatarUrl;
 
   CommunityPost({
     required this.id,
@@ -41,6 +42,7 @@ class CommunityPost {
     List<CommunityComment>? comments,
     this.isCurrentUser = false,
     this.createdAtMs,
+    this.avatarUrl,
   }) : comments = comments ?? [];
 
   Map<String, dynamic> toJson() => {
@@ -60,6 +62,7 @@ class CommunityPost {
         'comments': comments.map((c) => c.toJson()).toList(),
         'isCurrentUser': isCurrentUser,
         'createdAtMs': createdAtMs,
+        'avatarUrl': avatarUrl,
       };
 
   factory CommunityPost.fromJson(Map<String, dynamic> j) {
@@ -108,6 +111,9 @@ class CommunityPost {
           : [],
       isCurrentUser: j['isCurrentUser'] == true,
       createdAtMs: created,
+      avatarUrl: (j['avatarUrl'] is String && (j['avatarUrl'] as String).isNotEmpty)
+          ? j['avatarUrl'] as String
+          : null,
     );
   }
 }
@@ -205,6 +211,7 @@ class _CommunityScreenState extends State<CommunityScreen> {
         'comments': comments,
         'isCurrentUser': r['author_id'] == CommunityApi.userId,
         'createdAtMs': created?.millisecondsSinceEpoch,
+        'avatarUrl': r['avatar_url'],
       });
     }).toList();
     if (remote.isEmpty) return;
@@ -800,6 +807,9 @@ class _CommunityScreenState extends State<CommunityScreen> {
                           CircleAvatar(
                             radius: 19,
                             backgroundColor: palette.slateBlue.withOpacity(0.14),
+                            foregroundImage: post.avatarUrl != null
+                                ? NetworkImage(post.avatarUrl!)
+                                : null,
                             child: Text(
                               post.author.isNotEmpty
                                   ? post.author[0].toUpperCase()

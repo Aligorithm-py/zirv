@@ -284,18 +284,27 @@ class _WelcomeScreenState extends State<WelcomeScreen>
                   _reveal(
                     0.6,
                     1.0,
-                    _PrimaryCta(
-                      label: isTr ? 'Ada ile başla' : 'Start with Ada',
-                      onTap: () {
-                        Navigator.push(
-                          context,
-                          MaterialPageRoute(
-                            builder: (context) =>
-                                OnboardingChatScreen(language: _currentLang),
-                          ),
-                        );
-                      },
-                    ),
+                    Builder(builder: (context) {
+                      // Plan zaten varsa yeniden başlatmak yerine mevcut planı düzenle.
+                      final existing = LocalStore.loadPlan();
+                      final hasPlan = existing != null && existing.isNotEmpty;
+                      return _PrimaryCta(
+                        label: hasPlan
+                            ? (isTr ? 'Ada ile düzenle' : 'Edit with Ada')
+                            : (isTr ? 'Ada ile başla' : 'Start with Ada'),
+                        onTap: () {
+                          Navigator.push(
+                            context,
+                            MaterialPageRoute(
+                              builder: (context) => OnboardingChatScreen(
+                                language: _currentLang,
+                                existingPlan: hasPlan ? existing : null,
+                              ),
+                            ),
+                          );
+                        },
+                      );
+                    }),
                   ),
 
                   const SizedBox(height: 10),

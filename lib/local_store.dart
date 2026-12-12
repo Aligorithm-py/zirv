@@ -19,6 +19,11 @@ class LocalStore {
   static const String _kCalendar = 'zirv_calendar_v1';
   static const String _kHomeDone = 'zirv_home_done_v1';
   static const String _kStreakDays = 'zirv_streak_days_v1';
+  static const String _kAvatarPublic = 'zirv_avatar_public_v1';
+
+  /// Profil fotoğrafı herkese açık mı (varsayılan: açık).
+  static bool get avatarPublic => _prefs?.getBool(_kAvatarPublic) ?? true;
+  static void setAvatarPublic(bool v) => _prefs?.setBool(_kAvatarPublic, v);
 
   static Future<void> init() async {
     try {
