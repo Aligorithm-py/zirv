@@ -64,7 +64,7 @@ class AiMentorService {
               if (currentPlan != null) 'current_plan': currentPlan,
             }),
           )
-          .timeout(const Duration(seconds: 45));
+          .timeout(const Duration(seconds: 90));
 
       status = response.statusCode;
       if (response.statusCode == 200) {

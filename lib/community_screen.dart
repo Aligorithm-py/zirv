@@ -169,9 +169,14 @@ class _CommunityScreenState extends State<CommunityScreen> {
   @override
   void initState() {
     super.initState();
-    final saved = LocalStore.loadPosts();
-    if (saved != null && saved.isNotEmpty) {
-      _posts = saved.map(CommunityPost.fromJson).toList();
+    // Cihazda yalnızca örnek (bot) paylaşımlar saklanır; gerçek paylaşımlar
+    // her açılışta sunucudan gelir. Eski test paylaşımları böylece temizlenir.
+    final saved = (LocalStore.loadPosts() ?? [])
+        .map(CommunityPost.fromJson)
+        .where((p) => _sampleIds.contains(p.id))
+        .toList();
+    if (saved.isNotEmpty) {
+      _posts = saved;
     } else {
       _initPosts();
     }
@@ -179,6 +184,7 @@ class _CommunityScreenState extends State<CommunityScreen> {
   }
 
   static bool _isRemote(String id) => id.length == 36 && id.contains('-');
+  static const _sampleIds = {'p1', 'p2', 'p3'};
 
   /// Sunucudaki ortak akışı çeker. Sunucu boşsa örnek paylaşımlar kalır.
   Future<void> _refreshFeed() async {
@@ -214,8 +220,12 @@ class _CommunityScreenState extends State<CommunityScreen> {
         'avatarUrl': r['avatar_url'],
       });
     }).toList();
-    if (remote.isEmpty) return;
-    setState(() => _posts = remote);
+    remote.sort((a, b) => (b.createdAtMs ?? 0).compareTo(a.createdAtMs ?? 0));
+    // Gerçek kullanıcıların paylaşımları en üstte, örnek paylaşımlar altta.
+    setState(() => _posts = [
+          ...remote,
+          ..._posts.where((p) => _sampleIds.contains(p.id)),
+        ]);
     _savePosts();
   }
 
@@ -260,7 +270,10 @@ class _CommunityScreenState extends State<CommunityScreen> {
   }
 
   void _savePosts() {
-    LocalStore.savePosts(_posts.map((p) => p.toJson()).toList());
+    LocalStore.savePosts(_posts
+        .where((p) => _sampleIds.contains(p.id))
+        .map((p) => p.toJson())
+        .toList());
   }
 
   void _initPosts() {

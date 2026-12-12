@@ -29,6 +29,28 @@ class PlanPeriod {
       };
 }
 
+/// Hedefin bir ayına ait odak ve görevler (görevler her ay değişir).
+class PlanMonth {
+  final String focusTr;
+  final String focusEn;
+  final List<String> tasksTr;
+  final List<String> tasksEn;
+
+  const PlanMonth({
+    required this.focusTr,
+    required this.focusEn,
+    required this.tasksTr,
+    required this.tasksEn,
+  });
+
+  Map<String, dynamic> toJson() => {
+        'focus_tr': focusTr,
+        'focus_en': focusEn,
+        'tasks_tr': tasksTr,
+        'tasks_en': tasksEn,
+      };
+}
+
 class PlanGoal {
   String titleTr;
   String titleEn;
@@ -36,6 +58,7 @@ class PlanGoal {
   final List<PlanPeriod> periods;
   final List<String> tasksTr;
   final List<String> tasksEn;
+  final List<PlanMonth> months;
   int perDay;
 
   PlanGoal({
@@ -45,8 +68,9 @@ class PlanGoal {
     required this.periods,
     required this.tasksTr,
     required this.tasksEn,
+    List<PlanMonth>? months,
     this.perDay = 2,
-  });
+  }) : months = months ?? [];
 
   bool get isLong => term == 'long';
   String title(bool isTr) =>
@@ -70,6 +94,7 @@ class PlanGoal {
             .toList(),
         tasksTr: [...tasksTr],
         tasksEn: [...tasksEn],
+        months: [...months],
         perDay: perDay,
       );
 
@@ -80,6 +105,7 @@ class PlanGoal {
         'periods': periods.map((p) => p.toJson()).toList(),
         'tasks_tr': tasksTr,
         'tasks_en': tasksEn,
+        if (months.isNotEmpty) 'months': months.map((m) => m.toJson()).toList(),
         'per_day': perDay,
       };
 }
@@ -154,12 +180,28 @@ class PlanEngine {
           periods: periods,
           tasksTr: _strings(g['tasks_tr'] ?? g['tasks']),
           tasksEn: _strings(g['tasks_en'] ?? g['tasks']),
+          months: _parseMonths(g['months']),
           perDay: _int(g['per_day'], 2).clamp(1, 5),
         ));
       }
       if (out.isNotEmpty) return out;
     }
     return _legacyGoals(plan);
+  }
+
+  static List<PlanMonth> _parseMonths(dynamic raw) {
+    if (raw is! List) return [];
+    final out = <PlanMonth>[];
+    for (final m in raw) {
+      if (m is! Map) continue;
+      out.add(PlanMonth(
+        focusTr: (m['focus_tr'] ?? m['focus'] ?? '').toString(),
+        focusEn: (m['focus_en'] ?? m['focus'] ?? '').toString(),
+        tasksTr: _strings(m['tasks_tr'] ?? m['tasks']),
+        tasksEn: _strings(m['tasks_en'] ?? m['tasks']),
+      ));
+    }
+    return out;
   }
 
   /// Eski iki hedefli (kısa/uzun vade) planı hedef listesine çevirir.
@@ -172,18 +214,49 @@ class PlanEngine {
 
     // Görev havuzları: tüm aşamaların rotasyonlarından derlenir.
     final sTr = <String>[], sEn = <String>[], lTr = <String>[], lEn = <String>[];
+    // Aşama bazlı havuzlar (1-3): aylara yayılarak görevler zamanla değişir.
+    final byStage = <int, List<List<String>>>{};
     final rot = plan['stage_rotations'];
     if (rot is Map) {
-      for (final stage in rot.values) {
+      for (final e in rot.entries) {
+        final stageNo = int.tryParse(e.key.toString()) ?? 1;
+        final stage = e.value;
         if (stage is! List) continue;
+        final lists = byStage.putIfAbsent(stageNo, () => [[], [], [], []]);
         for (final b in stage) {
           if (b is! Map) continue;
+          lists[0].addAll(_strings(b['short_tr']));
+          lists[1].addAll(_strings(b['short_en']));
+          lists[2].addAll(_strings(b['long_tr']));
+          lists[3].addAll(_strings(b['long_en']));
           sTr.addAll(_strings(b['short_tr']));
           sEn.addAll(_strings(b['short_en']));
           lTr.addAll(_strings(b['long_tr']));
           lEn.addAll(_strings(b['long_en']));
         }
       }
+    }
+    final phases = plan['progression_phases'] is List
+        ? plan['progression_phases'] as List
+        : const [];
+    List<PlanMonth> legacyMonths(bool long, int totalMonths) {
+      if (byStage.isEmpty) return [];
+      final out = <PlanMonth>[];
+      final n = totalMonths.clamp(1, 24);
+      for (int i = 0; i < n; i++) {
+        final stageNo = (1 + (i * 3) ~/ n).clamp(1, 3);
+        final lists = byStage[stageNo] ?? byStage.values.first;
+        final ph = stageNo - 1 < phases.length && phases[stageNo - 1] is Map
+            ? phases[stageNo - 1] as Map
+            : const {};
+        out.add(PlanMonth(
+          focusTr: (ph['title_tr'] ?? '').toString(),
+          focusEn: (ph['title_en'] ?? '').toString(),
+          tasksTr: lists[long ? 2 : 0],
+          tasksEn: lists[long ? 3 : 1],
+        ));
+      }
+      return out;
     }
     final daily = plan['daily_tasks'];
     if (sTr.isEmpty && daily is List) {
@@ -242,6 +315,7 @@ class PlanEngine {
         periods: periodsFor(false),
         tasksTr: sTr,
         tasksEn: sEn,
+        months: legacyMonths(false, shortMonths),
       ));
     }
     if (longTr.isNotEmpty || longEn.isNotEmpty || lTr.isNotEmpty) {
@@ -252,6 +326,7 @@ class PlanEngine {
         periods: periodsFor(true),
         tasksTr: lTr,
         tasksEn: lEn,
+        months: legacyMonths(true, longMonths),
       ));
     }
     return goals;
@@ -282,9 +357,26 @@ class PlanEngine {
     for (int gi = 0; gi < goals.length; gi++) {
       final g = goals[gi];
       if (!g.isActiveOn(day)) continue;
-      var pool = isTr ? g.tasksTr : g.tasksEn;
-      if (pool.isEmpty) pool = isTr ? g.tasksEn : g.tasksTr;
       final title = g.title(isTr);
+      // Ay ay değişen görevler: hedefin başladığı aydan itibaren kaçıncı ay.
+      String focus = '';
+      List<String> pool = const [];
+      if (g.months.isNotEmpty) {
+        final first = g.periods.first.start;
+        var mi = (day.year - first.year) * 12 + day.month - first.month;
+        if (day.day < first.day) mi--;
+        final m = g.months[mi.clamp(0, g.months.length - 1)];
+        pool = isTr ? m.tasksTr : m.tasksEn;
+        if (pool.isEmpty) pool = isTr ? m.tasksEn : m.tasksTr;
+        focus = isTr
+            ? (m.focusTr.isNotEmpty ? m.focusTr : m.focusEn)
+            : (m.focusEn.isNotEmpty ? m.focusEn : m.focusTr);
+        if (focus.isNotEmpty) {
+          focus = '${isTr ? 'Ay' : 'Month'} ${mi.clamp(0, g.months.length - 1) + 1}: $focus';
+        }
+      }
+      if (pool.isEmpty) pool = isTr ? g.tasksTr : g.tasksEn;
+      if (pool.isEmpty) pool = isTr ? g.tasksEn : g.tasksTr;
       if (pool.isEmpty) {
         pool = [isTr ? '$title çalışması (30 dk)' : '$title session (30 min)'];
       }
@@ -303,7 +395,9 @@ class PlanEngine {
         final t = pool[(nth * count + k) % pool.length];
         out.add({
           'title': t,
-          'subtitle': subtitle != null ? '$title • ${subtitle(day)}' : title,
+          'subtitle': focus.isNotEmpty
+              ? '$title • $focus'
+              : (subtitle != null ? '$title • ${subtitle(day)}' : title),
           'goal': gi,
           'type': g.isLong ? 'long_term' : 'short_term',
           'xp': (g.isLong ? 70 : 50) + k * 10,
