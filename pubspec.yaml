@@ -21,6 +21,7 @@ dependencies:
   http: ^1.2.2
   flutter_local_notifications: ^18.0.1
   timezone: ^0.10.0
+  google_mobile_ads: ^9.3.0
 
 # path_provider_android 2.3.x ve shared_preferences_android 2.5.x JNI/CMake kullanıyor ve Windows'ta
 # 'dosya başka bir işlem tarafından kullanılıyor' hatasıyla derlemeyi bozuyor.

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'ads_service.dart';
 import 'app_strings.dart';
 import 'app_theme.dart';
 import 'local_store.dart';
@@ -18,6 +19,8 @@ void main() async {
     // Web gibi desteklenmeyen platformlarda bildirimler sessizce atlanır.
   }
   runApp(const BecomeApp());
+  // Reklam onayı ve SDK başlatma: açılışı bekletmeden arka planda.
+  AdsService.init();
 }
 
 typedef ZirvApp = BecomeApp;

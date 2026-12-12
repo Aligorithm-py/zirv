@@ -9,6 +9,10 @@
         android:label="ZİRV"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher">
+        <!-- Google AdMob uygulama kimliği -->
+        <meta-data
+            android:name="com.google.android.gms.ads.APPLICATION_ID"
+            android:value="ca-app-pub-6609689995388381~3343183202"/>
         <activity
             android:name=".MainActivity"
             android:exported="true"

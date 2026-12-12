@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:math';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'ads_service.dart';
 import 'app_theme.dart';
 import 'app_strings.dart';
 import 'ai_mentor_service.dart';
@@ -32,6 +33,9 @@ class _OnboardingChatScreenState extends State<OnboardingChatScreen> {
   static const int _dailyMessageLimit = 6;
   static const String _prefDateKey = 'zirv_ai_quota_date';
   static const String _prefCountKey = 'zirv_ai_quota_count';
+  static const String _prefBonusKey = 'zirv_ai_quota_bonus';
+  // Günde en fazla 3 ödüllü reklam (3 x 3 = 9 ek mesaj).
+  static const int _maxBonusPerDay = AdsService.rewardMessages * 3;
 
   final TextEditingController _controller = TextEditingController();
   final ScrollController _scrollController = ScrollController();
@@ -42,6 +46,8 @@ class _OnboardingChatScreenState extends State<OnboardingChatScreen> {
   bool _isTyping = false;
   bool _hasAskedHorizonPriority = false;
   int _usedMessagesToday = 0;
+  int _bonusMessagesToday = 0;
+  bool _isLoadingRewarded = false;
 
   // Sıra / bekleme durumu değişkenleri
   bool _isInQueue = false;
@@ -49,8 +55,43 @@ class _OnboardingChatScreenState extends State<OnboardingChatScreen> {
   int _queueSecondsLeft = 0;
   Timer? _queueTimer;
 
+  int get _totalDailyMessages => _dailyMessageLimit + _bonusMessagesToday;
+
   int get _remainingMessages =>
-      (_dailyMessageLimit - _usedMessagesToday).clamp(0, _dailyMessageLimit);
+      (_totalDailyMessages - _usedMessagesToday).clamp(0, _totalDailyMessages);
+
+  bool get _canWatchRewarded =>
+      AdsService.isSupported && _bonusMessagesToday < _maxBonusPerDay;
+
+  /// Ödüllü reklam izletir; tamamlanırsa bugünkü mesaj hakkını artırır.
+  Future<void> _watchRewardedForMessages() async {
+    if (_isLoadingRewarded) return;
+    final isTr = widget.language == AppLanguage.tr;
+    setState(() => _isLoadingRewarded = true);
+    final earned = await AdsService.showRewarded();
+    if (!mounted) return;
+    setState(() => _isLoadingRewarded = false);
+    if (earned) {
+      final nextBonus = (_bonusMessagesToday + AdsService.rewardMessages)
+          .clamp(0, _maxBonusPerDay);
+      setState(() => _bonusMessagesToday = nextBonus);
+      try {
+        final prefs = await SharedPreferences.getInstance();
+        await prefs.setString(_prefDateKey, _todayKey());
+        await prefs.setInt(_prefBonusKey, nextBonus);
+      } catch (_) {}
+    } else {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            isTr
+                ? 'Şu an reklam yüklenemedi, biraz sonra tekrar dene.'
+                : 'Could not load an ad right now, please try again later.',
+          ),
+        ),
+      );
+    }
+  }
 
   bool get _isQuotaExhausted => _remainingMessages <= 0;
 
@@ -211,20 +252,28 @@ class _OnboardingChatScreenState extends State<OnboardingChatScreen> {
       if (savedDate != today) {
         await prefs.setString(_prefDateKey, today);
         await prefs.setInt(_prefCountKey, 0);
+        await prefs.setInt(_prefBonusKey, 0);
         if (mounted) {
-          setState(() => _usedMessagesToday = 0);
+          setState(() {
+            _usedMessagesToday = 0;
+            _bonusMessagesToday = 0;
+          });
         }
       } else {
         final count = prefs.getInt(_prefCountKey) ?? 0;
+        final bonus = prefs.getInt(_prefBonusKey) ?? 0;
         if (mounted) {
-          setState(() => _usedMessagesToday = count);
+          setState(() {
+            _usedMessagesToday = count;
+            _bonusMessagesToday = bonus.clamp(0, _maxBonusPerDay);
+          });
         }
       }
     } catch (_) {}
   }
 
   Future<void> _incrementDailyQuota() async {
-    final nextCount = (_usedMessagesToday + 1).clamp(0, _dailyMessageLimit);
+    final nextCount = (_usedMessagesToday + 1).clamp(0, _totalDailyMessages);
     setState(() {
       _usedMessagesToday = nextCount;
     });
@@ -290,8 +339,8 @@ class _OnboardingChatScreenState extends State<OnboardingChatScreen> {
         _messages.add(
           ChatMessage(
             text: isTr
-                ? 'Bugünkü $_dailyMessageLimit AI koçluk mesaj hakkın doldu. Hakların yarın otomatik olarak yenilenecek.'
-                : 'You have used all $_dailyMessageLimit AI coaching messages for today. Your quota will reset tomorrow.',
+                ? 'Bugünkü $_totalDailyMessages AI koçluk mesaj hakkın doldu. Hakların yarın otomatik olarak yenilenecek.'
+                : 'You have used all $_totalDailyMessages AI coaching messages for today. Your quota will reset tomorrow.',
             isUser: false,
           ),
         );
@@ -546,8 +595,8 @@ class _OnboardingChatScreenState extends State<OnboardingChatScreen> {
                   Expanded(
                     child: Text(
                       isTr
-                          ? 'Bugünkü $_dailyMessageLimit mesaj hakkın doldu. Hakların yarın yenilenecek.'
-                          : 'Daily limit of $_dailyMessageLimit messages reached. Resets tomorrow.',
+                          ? 'Bugünkü $_totalDailyMessages mesaj hakkın doldu. Hakların yarın yenilenecek.'
+                          : 'Daily limit of $_totalDailyMessages messages reached. Resets tomorrow.',
                       style: TextStyle(
                         color: palette.textDark,
                         fontSize: 12.5,
@@ -555,6 +604,30 @@ class _OnboardingChatScreenState extends State<OnboardingChatScreen> {
                       ),
                     ),
                   ),
+                  if (_canWatchRewarded) ...[
+                    const SizedBox(width: 8),
+                    TextButton.icon(
+                      onPressed:
+                          _isLoadingRewarded ? null : _watchRewardedForMessages,
+                      icon: _isLoadingRewarded
+                          ? const SizedBox(
+                              width: 14,
+                              height: 14,
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            )
+                          : const Icon(Icons.play_circle_fill_rounded,
+                              size: 18),
+                      label: Text(
+                        isTr
+                            ? 'Reklam izle +${AdsService.rewardMessages}'
+                            : 'Watch ad +${AdsService.rewardMessages}',
+                        style: const TextStyle(
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                  ],
                 ],
               ),
             ),

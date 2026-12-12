@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
+import 'ads_service.dart';
 import 'app_strings.dart';
 import 'app_theme.dart';
 import 'arena_screen.dart';
@@ -180,15 +181,29 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
         index: _currentIndex,
         children: screens,
       ),
-      bottomNavigationBar: _ZirvNavBar(
-        currentIndex: _currentIndex,
-        onTap: (index) => setState(() => _currentIndex = index),
-        items: [
-          _NavItem(Icons.home_rounded, isTr ? 'Bugün' : 'Today'),
-          _NavItem(Icons.calendar_month_rounded, isTr ? 'Plan' : 'Plan'),
-          const _NavItem(Icons.emoji_events_rounded, 'Arena'),
-          _NavItem(Icons.forum_rounded, isTr ? 'Topluluk' : 'Social'),
-          _NavItem(Icons.person_rounded, isTr ? 'Profil' : 'Profile'),
+      bottomNavigationBar: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          // Banner reklam yalnızca Bugün ve Topluluk sekmelerinde görünür.
+          Offstage(
+            offstage: !(_currentIndex == 0 || _currentIndex == 3),
+            child: Container(
+              color: palette.background,
+              alignment: Alignment.center,
+              child: const ZirvBannerAd(),
+            ),
+          ),
+          _ZirvNavBar(
+            currentIndex: _currentIndex,
+            onTap: (index) => setState(() => _currentIndex = index),
+            items: [
+              _NavItem(Icons.home_rounded, isTr ? 'Bugün' : 'Today'),
+              _NavItem(Icons.calendar_month_rounded, isTr ? 'Plan' : 'Plan'),
+              const _NavItem(Icons.emoji_events_rounded, 'Arena'),
+              _NavItem(Icons.forum_rounded, isTr ? 'Topluluk' : 'Social'),
+              _NavItem(Icons.person_rounded, isTr ? 'Profil' : 'Profile'),
+            ],
+          ),
         ],
       ),
     );
