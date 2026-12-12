@@ -9,6 +9,13 @@ workflows:
     instance_type: mac_mini_m2
     integrations:
       app_store_connect: ZIRV ASC
+    triggering:
+      events:
+        - push
+      branch_patterns:
+        - pattern: main
+          include: true
+      cancel_previous_builds: true
     environment:
       ios_signing:
         distribution_type: app_store
