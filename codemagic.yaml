@@ -3,6 +3,35 @@
 #   Team settings > Integrations > Developer Portal:
 #   App Store Connect API anahtarı, adı "NaviXNewKey"
 workflows:
+  # Tek seferlik: Apple tarafında com.aligorithm.zirv Bundle ID'sini ve
+  # mevcut dağıtım sertifikasıyla App Store profilini oluşturur.
+  # Bittikten sonra Codemagic > Code signing identities > Fetch profiles.
+  ios-signing-setup:
+    name: ZİRV iOS imza kurulumu
+    max_build_duration: 15
+    instance_type: mac_mini_m2
+    integrations:
+      app_store_connect: NaviXNewKey
+    scripts:
+      - name: Bundle ID ve App Store profili oluştur
+        script: |
+          set -e
+          BID=com.aligorithm.zirv
+          app-store-connect bundle-ids list --bundle-id-identifier "$BID" --strict-match-identifier --json > bids.json
+          COUNT=$(python3 -c 'import json;print(len(json.load(open("bids.json"))))')
+          if [ "$COUNT" = "0" ]; then
+            app-store-connect bundle-ids create "$BID" --name "ZIRV" --platform IOS --json > bid.json
+            BID_ID=$(python3 -c 'import json;print(json.load(open("bid.json"))["id"])')
+          else
+            BID_ID=$(python3 -c 'import json;print(json.load(open("bids.json"))[0]["id"])')
+          fi
+          echo "Bundle ID kaynak kimliği: $BID_ID"
+          app-store-connect certificates list --type IOS_DISTRIBUTION --json > c1.json || echo "[]" > c1.json
+          app-store-connect certificates list --type DISTRIBUTION --json > c2.json || echo "[]" > c2.json
+          CERT_IDS=$(python3 -c 'import json;c=json.load(open("c1.json"))+json.load(open("c2.json"));m=[x for x in c if str(x.get("attributes",{}).get("expirationDate","")).startswith("2027-08-12")] or c;print(" ".join(x["id"] for x in m))')
+          echo "Sertifikalar: $CERT_IDS"
+          app-store-connect profiles create "$BID_ID" --certificate-ids $CERT_IDS --type IOS_APP_STORE --name "ZIRV AppStore"
+
   ios-release:
     name: ZİRV iOS Release
     max_build_duration: 60
