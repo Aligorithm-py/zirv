@@ -9,6 +9,7 @@ import 'arena_screen.dart';
 import 'community_screen.dart';
 import 'home_screen.dart';
 import 'local_store.dart';
+import 'notification_service.dart';
 import 'plans_screen.dart';
 import 'profile_screen.dart';
 import 'welcome_screen.dart';
@@ -69,6 +70,7 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
 
     LocalStore.setStarted(true);
     LocalStore.setLanguageCode(_language.name);
+    NotificationService.scheduleComebackReminder(_language);
   }
 
   void _toggleLanguage() {

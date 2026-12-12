@@ -68,7 +68,6 @@ class NotificationService {
     final androidImpl = _plugin.resolvePlatformSpecificImplementation<
         AndroidFlutterLocalNotificationsPlugin>();
     await androidImpl?.requestNotificationsPermission();
-    await androidImpl?.requestExactAlarmsPermission();
 
     final iosImpl = _plugin.resolvePlatformSpecificImplementation<
         IOSFlutterLocalNotificationsPlugin>();
@@ -186,6 +185,145 @@ class NotificationService {
         matchDateTimeComponents: DateTimeComponents.dayOfWeekAndTime,
       );
     }
+  }
+
+  // ─────────────── Hedef hatırlatmaları ───────────────
+  static const int _goalBaseId = 3000; // 3000-3099: hedef tarihi bildirimleri
+  static const int _goalSlots = 50;
+  static const int _weeklyReviewId = 4000;
+  static const int _comebackId = 5000;
+
+  static const NotificationDetails _goalDetails = NotificationDetails(
+    android: AndroidNotificationDetails(
+      'zirv_goal_reminders',
+      'ZİRV Hedef Hatırlatıcıları',
+      channelDescription:
+          'Hedef tarihleri, haftalık hedef kontrolü ve geri dönüş hatırlatmaları',
+      importance: Importance.high,
+      priority: Priority.high,
+    ),
+    iOS: DarwinNotificationDetails(
+      presentAlert: true,
+      presentBadge: true,
+      presentSound: true,
+    ),
+  );
+
+  /// Profildeki hedefler için bildirimleri yeniden kurar.
+  /// [goals]: {titleTr, titleEn, targetDate(ISO), completed, isLongTerm}
+  static Future<void> syncGoalReminders({
+    required AppLanguage language,
+    required List<Map<String, dynamic>> goals,
+  }) async {
+    if (kIsWeb) return;
+    try {
+      if (!_initialized) await init();
+      for (int i = 0; i < _goalSlots * 2; i++) {
+        await _plugin.cancel(_goalBaseId + i);
+      }
+      await _plugin.cancel(_weeklyReviewId);
+
+      final isTr = language == AppLanguage.tr;
+      final open = goals.where((g) => g['completed'] != true).toList();
+      if (open.isEmpty) return;
+
+      final now = tz.TZDateTime.now(tz.local);
+      int slot = 0;
+      for (final g in open) {
+        if (slot >= _goalSlots) break;
+        final title = ((isTr ? g['titleTr'] : g['titleEn']) ??
+                g['titleTr'] ??
+                '')
+            .toString();
+        final raw = g['targetDate'];
+        final target = raw is String ? DateTime.tryParse(raw) : null;
+        if (target == null || title.isEmpty) {
+          slot++;
+          continue;
+        }
+
+        // Hedef tarihinden bir gün önce, 19:00
+        final dayBefore = tz.TZDateTime(
+            tz.local, target.year, target.month, target.day - 1, 19, 0);
+        if (dayBefore.isAfter(now)) {
+          await _plugin.zonedSchedule(
+            _goalBaseId + slot * 2,
+            isTr ? 'ZİRV • Hedefine 1 gün kaldı' : 'ZİRV • 1 day to your goal',
+            isTr
+                ? '"$title" hedefinin tarihi yarın. Son bir hamle!'
+                : '"$title" is due tomorrow. One last push!',
+            dayBefore,
+            _goalDetails,
+            androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
+            uiLocalNotificationDateInterpretation:
+                UILocalNotificationDateInterpretation.absoluteTime,
+          );
+        }
+
+        // Hedef günü, 09:30
+        final onDay = tz.TZDateTime(
+            tz.local, target.year, target.month, target.day, 9, 30);
+        if (onDay.isAfter(now)) {
+          await _plugin.zonedSchedule(
+            _goalBaseId + slot * 2 + 1,
+            isTr ? 'ZİRV • Bugün hedef günü' : 'ZİRV • Goal day is today',
+            isTr
+                ? '"$title" hedefin için bugün son gün. Tamamladıysan işaretlemeyi unutma!'
+                : 'Today is the day for "$title". Mark it done when you finish!',
+            onDay,
+            _goalDetails,
+            androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
+            uiLocalNotificationDateInterpretation:
+                UILocalNotificationDateInterpretation.absoluteTime,
+          );
+        }
+        slot++;
+      }
+
+      // Her pazar 19:00: haftalık hedef kontrolü
+      await _plugin.zonedSchedule(
+        _weeklyReviewId,
+        isTr ? 'ZİRV • Haftalık hedef kontrolü' : 'ZİRV • Weekly goal check',
+        isTr
+            ? '${open.length} açık hedefin var. Haftanı değerlendir ve yeni haftaya plan yap!'
+            : 'You have ${open.length} open goal(s). Review your week and plan the next one!',
+        _nextInstanceOfWeekdayAndTime(weekday: 7, hour: 19, minute: 0),
+        _goalDetails,
+        androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
+        uiLocalNotificationDateInterpretation:
+            UILocalNotificationDateInterpretation.absoluteTime,
+        matchDateTimeComponents: DateTimeComponents.dayOfWeekAndTime,
+      );
+    } catch (_) {
+      // Bildirim kurulamasa bile uygulama akışı bozulmamalı.
+    }
+  }
+
+  /// Uygulama her açıldığında 2 gün sonrası için "geri dön" hatırlatması kurar.
+  /// Kullanıcı uygulamayı açtıkça ileri kayar, yani yalnızca 2 gün
+  /// uzak kalındığında görünür.
+  static Future<void> scheduleComebackReminder(AppLanguage language) async {
+    if (kIsWeb) return;
+    try {
+      if (!_initialized) await init();
+      await _plugin.cancel(_comebackId);
+      final isTr = language == AppLanguage.tr;
+      final now = tz.TZDateTime.now(tz.local);
+      final when =
+          tz.TZDateTime(tz.local, now.year, now.month, now.day + 2, 19, 0);
+      await _plugin.zonedSchedule(
+        _comebackId,
+        isTr ? 'ZİRV • Seni özledik' : 'ZİRV • We miss you',
+        isTr
+            ? 'Hedeflerin seni bekliyor. Bugün küçük bir adımla serini yeniden başlat!'
+            : 'Your goals are waiting. Restart your streak with one small step today!',
+        when,
+        _goalDetails,
+        androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
+        uiLocalNotificationDateInterpretation:
+            UILocalNotificationDateInterpretation.absoluteTime,
+      );
+    } catch (_) {}
   }
 
   static tz.TZDateTime _nextInstanceOfWeekdayAndTime({

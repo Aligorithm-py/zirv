@@ -5,6 +5,7 @@ import 'package:google_fonts/google_fonts.dart';
 import 'app_strings.dart';
 import 'app_theme.dart';
 import 'local_store.dart';
+import 'notification_service.dart';
 
 class UserGoalItem {
   final String id;
@@ -124,10 +125,19 @@ class _ProfileScreenState extends State<ProfileScreen> {
     if (savedGoals != null) {
       _goals = savedGoals.map(UserGoalItem.fromJson).toList();
     }
+    _syncGoalNotifications();
   }
 
   void _saveGoals() {
     LocalStore.saveGoals(_goals.map((g) => g.toJson()).toList());
+    _syncGoalNotifications();
+  }
+
+  void _syncGoalNotifications() {
+    NotificationService.syncGoalReminders(
+      language: widget.language,
+      goals: _goals.map((g) => g.toJson()).toList(),
+    );
   }
 
   void _syncFromWidget() {
