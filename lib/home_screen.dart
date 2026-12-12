@@ -106,7 +106,7 @@ class _HomeScreenState extends State<HomeScreen> {
     final List<dynamic>? scheduled = override ??
         (goals.isNotEmpty ? PlanEngine.tasksForDate(goals, now, isTr) : null);
     final rawTasks = scheduled == null
-        ? widget.generatedPlan?['daily_tasks'] as List<dynamic>?
+        ? (widget.generatedPlan?['daily_tasks'] as List<dynamic>?)
         : null;
 
     if (scheduled != null) {
