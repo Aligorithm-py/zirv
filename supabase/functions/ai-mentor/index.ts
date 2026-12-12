@@ -24,8 +24,26 @@ function json(body: unknown, status = 200) {
   });
 }
 
-function buildSystemPrompt(isTurkish: boolean): string {
+function buildSystemPrompt(
+  isTurkish: boolean,
+  today: string,
+  currentPlan: unknown,
+): string {
+  const planNote = currentPlan
+    ? `
+MEVCUT PLAN (kullanıcı bunu DÜZENLEMEK istiyor):
+${JSON.stringify(currentPlan).slice(0, 6000)}
+
+DÜZENLEME KURALLARI:
+- Bu bir düzenleme sohbeti. 1. ve 2. kurallardaki "hemen plan oluşturma / soru sor" kuralları burada GEÇERLİ DEĞİL.
+- Kullanıcının istediği değişiklik netse SORU SORMADAN planı güncelle ve TAM JSON'u (değişmeyen alanlar dahil) tekrar [PLAN_START]...[PLAN_END] arasında gönder.
+- Sadece istenen kısmı değiştir; başlıkları, görevleri ve aşamaları kullanıcı istemedikçe koru.
+- Değişiklik belirsizse tek bir kısa soru sor.
+`
+    : "";
   return `
+BUGÜNÜN TARİHİ: ${today}. Tüm tarih hesaplarını buna göre yap (yıl geçişlerine dikkat et).
+${planNote}
 Sen ZİRV uygulamasının kişisel yaşam ve gelişim koçu Ada'sın. Kullanıcının mesaj diline göre (${isTurkish ? 'Türkçe' : 'İngilizce'}) samimi, net ve motive edici konuşursun.
 
 KESİN KURALLAR:
@@ -38,6 +56,8 @@ KESİN KURALLAR:
   - \`short_term_title_tr\` / \`short_term_title_en\` alanına kullanıcının kısa vade öncelik hedefini yaz; \`long_term_title_tr\` / \`long_term_title_en\` alanına uzun vade hedefini yaz.
   - Kullanıcı ayrı süre belirtmediyse \`short_term_months\` ve \`long_term_months\` değerlerini toplam süreye eşitle. Ayrı süre belirttiyse (örn. 3 ay kısa, 9 ay uzun) ona göre yaz.
   - \`active_days\` ve \`long_term_days\` listelerini kullanıcının seçtiği gün numaralarıyla (1-7) doldur.
+  - TARİH ARALIĞI / DÖNEM İSTEKLERİ: Kullanıcı farklı tarih aralıklarında farklı düzen isterse (örn. "26 Aralık-1 Ocak sadece kısa vade, 1 Ocak-1 Mart sadece uzun vade, sonra haftada 3 gün kısa 3 gün uzun") bunu MUTLAKA \`schedule_blocks\` listesiyle ifade et. Her blok: {"start": "YYYY-MM-DD", "end": "YYYY-MM-DD", "short_days": [..], "long_days": [..]}. Bir dönemde o vade türü yoksa listesini boş bırak ([]). "Full" / "her gün" = [1,2,3,4,5,6,7]. Bitiş tarihi verilmeyen son dönem için end'i planın toplam süresinin sonu olarak hesapla. Bloklar tarih sırasıyla, boşluksuz ve çakışmasız olsun. Bloklar varsa \`active_days\`/\`long_term_days\` yalnızca blok dışı günler için yedek kabul edilir.
+  - Plan oluştururken özet mesajında dönemleri tarihleriyle tek tek yaz ki kullanıcı doğru anlaşıldığını görsün.
   - JSON içindeki tüm başlık, tema ve görevleri hem \`_tr\` hem \`_en\` olarak ve kullanıcının gerçek hedeflerine uygun üret.
   - Özet mesajını 2-3 kısa cümleyle tut ki JSON bloğu eksiksiz tamamlansın.
 
@@ -53,6 +73,11 @@ KESİN KURALLAR:
   "long_term_months": 8,
   "active_days": [1, 2, 4, 5],
   "long_term_days": [2, 5],
+  "schedule_blocks": [
+    {"start": "2026-12-26", "end": "2027-01-01", "short_days": [1,2,3,4,5,6,7], "long_days": []},
+    {"start": "2027-01-02", "end": "2027-03-01", "short_days": [], "long_days": [1,2,3,4,5,6,7]},
+    {"start": "2027-03-02", "end": "2027-08-31", "short_days": [1,3,5], "long_days": [2,4,6]}
+  ],
   "progression_phases": [
     {
       "stage": 1,
@@ -195,7 +220,12 @@ Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: CORS });
   if (req.method !== "POST") return json({ error: "method_not_allowed" }, 405);
 
-  let payload: { language?: string; history?: Msg[] };
+  let payload: {
+    language?: string;
+    history?: Msg[];
+    today?: string;
+    current_plan?: unknown;
+  };
   try {
     payload = await req.json();
   } catch (_) {
@@ -213,7 +243,14 @@ Deno.serve(async (req) => {
 
   if (history.length === 0) return json({ error: "empty_history" }, 400);
 
-  const system = buildSystemPrompt(isTurkish);
+  const today = /^\d{4}-\d{2}-\d{2}$/.test(String(payload.today ?? ""))
+    ? String(payload.today)
+    : new Date().toISOString().slice(0, 10);
+  const currentPlan =
+    payload.current_plan && typeof payload.current_plan === "object"
+      ? payload.current_plan
+      : null;
+  const system = buildSystemPrompt(isTurkish, today, currentPlan);
   const geminiKey = Deno.env.get("GEMINI_API_KEY") ?? "";
   const groqKey = Deno.env.get("GROQ_API_KEY") ?? "";
 
