@@ -4,6 +4,7 @@ import 'package:google_fonts/google_fonts.dart';
 import 'app_strings.dart';
 import 'app_theme.dart';
 import 'main.dart' show appThemeController;
+import 'local_store.dart';
 import 'main_navigation_screen.dart';
 import 'onboarding_chat_screen.dart';
 
@@ -16,7 +17,8 @@ class WelcomeScreen extends StatefulWidget {
 
 class _WelcomeScreenState extends State<WelcomeScreen>
     with SingleTickerProviderStateMixin {
-  AppLanguage _currentLang = AppLanguage.tr;
+  AppLanguage _currentLang =
+      LocalStore.languageCode == 'en' ? AppLanguage.en : AppLanguage.tr;
   late final AnimationController _intro;
 
   @override
@@ -39,6 +41,7 @@ class _WelcomeScreenState extends State<WelcomeScreen>
       _currentLang =
           _currentLang == AppLanguage.tr ? AppLanguage.en : AppLanguage.tr;
     });
+    LocalStore.setLanguageCode(_currentLang.name);
   }
 
   /// [start]-[end] aralığında (0-1) yukarı kayarak beliren içerik

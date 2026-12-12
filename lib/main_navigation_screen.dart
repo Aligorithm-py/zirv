@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
@@ -6,6 +7,7 @@ import 'app_theme.dart';
 import 'arena_screen.dart';
 import 'community_screen.dart';
 import 'home_screen.dart';
+import 'local_store.dart';
 import 'plans_screen.dart';
 import 'profile_screen.dart';
 import 'welcome_screen.dart';
@@ -35,11 +37,37 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
   String _displayName = 'Sen';
   String _bio = '';
   Uint8List? _avatarBytes;
+  Map<String, dynamic>? _plan;
 
   @override
   void initState() {
     super.initState();
     _language = widget.initialLanguage;
+
+    // Yeni plan geldiyse kaydet, gelmediyse kayıtlı planı yükle.
+    final incoming = widget.generatedPlan;
+    if (incoming != null && incoming.isNotEmpty) {
+      LocalStore.savePlan(incoming);
+      _plan = incoming;
+    } else {
+      _plan = LocalStore.loadPlan();
+    }
+
+    final profile = LocalStore.loadProfile();
+    if (profile != null) {
+      _username = (profile['username'] ?? _username).toString();
+      _displayName = (profile['displayName'] ?? _displayName).toString();
+      _bio = (profile['bio'] ?? '').toString();
+      final avatar = profile['avatar'];
+      if (avatar is String && avatar.isNotEmpty) {
+        try {
+          _avatarBytes = base64Decode(avatar);
+        } catch (_) {}
+      }
+    }
+
+    LocalStore.setStarted(true);
+    LocalStore.setLanguageCode(_language.name);
   }
 
   void _toggleLanguage() {
@@ -47,6 +75,7 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
       _language =
           _language == AppLanguage.tr ? AppLanguage.en : AppLanguage.tr;
     });
+    LocalStore.setLanguageCode(_language.name);
   }
 
   void _goToPlansTab() {
@@ -76,9 +105,16 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
       _bio = bio;
       _avatarBytes = avatarBytes;
     });
+    LocalStore.saveProfile(
+      username: username,
+      displayName: displayName,
+      bio: bio,
+      avatarBase64: avatarBytes == null ? null : base64Encode(avatarBytes),
+    );
   }
 
   void _goBackToWelcome() {
+    LocalStore.setStarted(false);
     Navigator.of(context).pushAndRemoveUntil(
       MaterialPageRoute(builder: (_) => const WelcomeScreen()),
       (route) => false,
@@ -100,7 +136,7 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
       HomeScreen(
         language: _language,
         onToggleLanguage: _toggleLanguage,
-        generatedPlan: widget.generatedPlan,
+        generatedPlan: _plan,
         onSeeAllPlans: _goToPlansTab,
         onBackToWelcome: _goBackToWelcome,
         onStatsChanged: _updateUserStats,
@@ -108,7 +144,7 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
       PlansScreen(
         language: _language,
         onToggleLanguage: _toggleLanguage,
-        generatedPlan: widget.generatedPlan,
+        generatedPlan: _plan,
         onBack: _goBackToWelcome,
       ),
       ArenaScreen(

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'app_strings.dart';
 import 'app_theme.dart';
+import 'local_store.dart';
 import 'sample_banner.dart';
 
 class CommunityPost {
@@ -20,6 +21,7 @@ class CommunityPost {
   bool isCheered;
   final List<CommunityComment> comments;
   final bool isCurrentUser;
+  final int? createdAtMs;
 
   CommunityPost({
     required this.id,
@@ -37,7 +39,76 @@ class CommunityPost {
     this.isCheered = false,
     List<CommunityComment>? comments,
     this.isCurrentUser = false,
+    this.createdAtMs,
   }) : comments = comments ?? [];
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'author': author,
+        'handle': handle,
+        'goalTagTr': goalTagTr,
+        'goalTagEn': goalTagEn,
+        'contentTr': contentTr,
+        'contentEn': contentEn,
+        'timeAgoTr': timeAgoTr,
+        'timeAgoEn': timeAgoEn,
+        'streak': streak,
+        'xp': xp,
+        'cheers': cheers,
+        'isCheered': isCheered,
+        'comments': comments.map((c) => c.toJson()).toList(),
+        'isCurrentUser': isCurrentUser,
+        'createdAtMs': createdAtMs,
+      };
+
+  factory CommunityPost.fromJson(Map<String, dynamic> j) {
+    int asInt(dynamic v) => v is int ? v : int.tryParse('$v') ?? 0;
+    final created = j['createdAtMs'] is int ? j['createdAtMs'] as int : null;
+    String tr = (j['timeAgoTr'] ?? '').toString();
+    String en = (j['timeAgoEn'] ?? '').toString();
+    if (created != null) {
+      final diff = DateTime.now()
+          .difference(DateTime.fromMillisecondsSinceEpoch(created));
+      if (diff.inMinutes < 1) {
+        tr = 'Şimdi';
+        en = 'Just now';
+      } else if (diff.inHours < 1) {
+        tr = '${diff.inMinutes} dk önce';
+        en = '${diff.inMinutes}m ago';
+      } else if (diff.inDays < 1) {
+        tr = '${diff.inHours} sa önce';
+        en = '${diff.inHours}h ago';
+      } else {
+        tr = '${diff.inDays} gün önce';
+        en = '${diff.inDays}d ago';
+      }
+    }
+    final rawComments = j['comments'];
+    return CommunityPost(
+      id: (j['id'] ?? '').toString(),
+      author: (j['author'] ?? '').toString(),
+      handle: (j['handle'] ?? '').toString(),
+      goalTagTr: (j['goalTagTr'] ?? '').toString(),
+      goalTagEn: (j['goalTagEn'] ?? '').toString(),
+      contentTr: (j['contentTr'] ?? '').toString(),
+      contentEn: (j['contentEn'] ?? '').toString(),
+      timeAgoTr: tr,
+      timeAgoEn: en,
+      streak: asInt(j['streak']),
+      xp: asInt(j['xp']),
+      cheers: asInt(j['cheers']),
+      isCheered: j['isCheered'] == true,
+      comments: rawComments is List
+          ? rawComments
+              .whereType<Map>()
+              .map((c) =>
+                  CommunityComment.fromJson(Map<String, dynamic>.from(c)))
+              .toList()
+          : [],
+      isCurrentUser: j['isCurrentUser'] == true,
+      createdAtMs: created,
+    );
+  }
 }
 
 class CommunityComment {
@@ -50,6 +121,15 @@ class CommunityComment {
     required this.text,
     required this.timeAgo,
   });
+
+  Map<String, dynamic> toJson() =>
+      {'author': author, 'text': text, 'timeAgo': timeAgo};
+
+  factory CommunityComment.fromJson(Map<String, dynamic> j) => CommunityComment(
+        author: (j['author'] ?? '').toString(),
+        text: (j['text'] ?? '').toString(),
+        timeAgo: (j['timeAgo'] ?? '').toString(),
+      );
 }
 
 class CommunityScreen extends StatefulWidget {
@@ -80,7 +160,16 @@ class _CommunityScreenState extends State<CommunityScreen> {
   @override
   void initState() {
     super.initState();
-    _initPosts();
+    final saved = LocalStore.loadPosts();
+    if (saved != null && saved.isNotEmpty) {
+      _posts = saved.map(CommunityPost.fromJson).toList();
+    } else {
+      _initPosts();
+    }
+  }
+
+  void _savePosts() {
+    LocalStore.savePosts(_posts.map((p) => p.toJson()).toList());
   }
 
   void _initPosts() {
@@ -287,12 +376,14 @@ class _CommunityScreenState extends State<CommunityScreen> {
                           cheers: 1,
                           isCheered: true,
                           isCurrentUser: true,
+                          createdAtMs: DateTime.now().millisecondsSinceEpoch,
                         );
 
                         setState(() {
                           _posts.insert(0, newPost);
                           _selectedFilterIndex = 0;
                         });
+                        _savePosts();
                         Navigator.pop(sheetContext);
                       },
                       child: Text(
@@ -471,6 +562,7 @@ class _CommunityScreenState extends State<CommunityScreen> {
                             );
                           });
                           setModalState(() {});
+                          _savePosts();
                           commentController.clear();
                         },
                       ),
@@ -709,6 +801,7 @@ class _CommunityScreenState extends State<CommunityScreen> {
                                 post.isCheered = !post.isCheered;
                                 post.cheers += post.isCheered ? 1 : -1;
                               });
+                              _savePosts();
                             },
                             child: Padding(
                               padding: const EdgeInsets.symmetric(

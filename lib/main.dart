@@ -1,5 +1,8 @@
 import 'package:flutter/material.dart';
+import 'app_strings.dart';
 import 'app_theme.dart';
+import 'local_store.dart';
+import 'main_navigation_screen.dart';
 import 'notification_service.dart';
 import 'welcome_screen.dart';
 
@@ -7,6 +10,8 @@ final AppThemeController appThemeController = AppThemeController();
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  await LocalStore.init();
+  appThemeController.loadSaved();
   try {
     await NotificationService.init();
   } catch (_) {
@@ -31,7 +36,13 @@ class BecomeApp extends StatelessWidget {
           theme: buildLightTheme(),
           darkTheme: buildDarkTheme(),
           themeMode: appThemeController.themeMode,
-          home: const WelcomeScreen(),
+          home: LocalStore.hasStarted
+              ? MainNavigationScreen(
+                  initialLanguage: LocalStore.languageCode == 'en'
+                      ? AppLanguage.en
+                      : AppLanguage.tr,
+                )
+              : const WelcomeScreen(),
         );
       },
     );

@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'app_strings.dart';
 import 'app_theme.dart';
+import 'local_store.dart';
 
 class UserGoalItem {
   final String id;
@@ -21,6 +22,26 @@ class UserGoalItem {
     this.targetDate,
     this.completed = false,
   });
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'titleTr': titleTr,
+        'titleEn': titleEn,
+        'isLongTerm': isLongTerm,
+        'targetDate': targetDate?.toIso8601String(),
+        'completed': completed,
+      };
+
+  factory UserGoalItem.fromJson(Map<String, dynamic> j) => UserGoalItem(
+        id: (j['id'] ?? '').toString(),
+        titleTr: (j['titleTr'] ?? '').toString(),
+        titleEn: (j['titleEn'] ?? '').toString(),
+        isLongTerm: j['isLongTerm'] == true,
+        targetDate: j['targetDate'] is String
+            ? DateTime.tryParse(j['targetDate'] as String)
+            : null,
+        completed: j['completed'] == true,
+      );
 }
 
 class ProfileScreen extends StatefulWidget {
@@ -64,7 +85,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
 
   String get currentUsername => _username;
 
-  final List<UserGoalItem> _goals = [
+  List<UserGoalItem> _goals = [
     UserGoalItem(
       id: 'g1',
       titleTr: 'Her gün 45 dk kesintisiz odaklanma oturumu',
@@ -99,6 +120,14 @@ class _ProfileScreenState extends State<ProfileScreen> {
   void initState() {
     super.initState();
     _syncFromWidget();
+    final savedGoals = LocalStore.loadGoals();
+    if (savedGoals != null) {
+      _goals = savedGoals.map(UserGoalItem.fromJson).toList();
+    }
+  }
+
+  void _saveGoals() {
+    LocalStore.saveGoals(_goals.map((g) => g.toJson()).toList());
   }
 
   void _syncFromWidget() {
@@ -731,6 +760,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                             ),
                           );
                         });
+                        _saveGoals();
                         Navigator.pop(sheetContext);
                       },
                       child: Text(
@@ -1007,9 +1037,11 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 _openAddGoalSheet(isTr, palette, defaultLongTerm: false),
             onToggleGoal: (goal) {
               setState(() => goal.completed = !goal.completed);
+              _saveGoals();
             },
             onDeleteGoal: (goal) {
               setState(() => _goals.removeWhere((item) => item.id == goal.id));
+              _saveGoals();
             },
           ),
           const SizedBox(height: 16),
@@ -1025,9 +1057,11 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 _openAddGoalSheet(isTr, palette, defaultLongTerm: true),
             onToggleGoal: (goal) {
               setState(() => goal.completed = !goal.completed);
+              _saveGoals();
             },
             onDeleteGoal: (goal) {
               setState(() => _goals.removeWhere((item) => item.id == goal.id));
+              _saveGoals();
             },
           ),
         ],

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'app_strings.dart';
 import 'app_theme.dart';
+import 'local_store.dart';
 import 'welcome_screen.dart';
 
 class PlansScreen extends StatefulWidget {
@@ -67,6 +68,7 @@ class _PlansScreenState extends State<PlansScreen> {
     _focusedMonth = DateTime(now.year, now.month, 1);
     _selectedDate = DateTime(now.year, now.month, now.day);
     _populateSchedule();
+    _applyCalendarOverrides();
   }
 
   @override
@@ -75,7 +77,18 @@ class _PlansScreenState extends State<PlansScreen> {
     if (oldWidget.language != widget.language ||
         oldWidget.generatedPlan != widget.generatedPlan) {
       _populateSchedule();
+      _applyCalendarOverrides();
     }
+  }
+
+  /// Kullanıcının takvimde yaptığı ekleme/düzenleme/silme/tamamlama
+  /// değişikliklerini kayıtlı halinden geri yükler.
+  void _applyCalendarOverrides() {
+    _calendarTasks.addAll(LocalStore.loadCalendarOverrides());
+  }
+
+  void _persistDay(String key) {
+    LocalStore.saveCalendarDay(key, _calendarTasks[key] ?? []);
   }
 
   String _dateKey(DateTime date) {
@@ -721,6 +734,7 @@ class _PlansScreenState extends State<PlansScreen> {
                             });
                           }
                         });
+                        _persistDay(key);
                         Navigator.pop(ctx);
                       },
                       child: Text(
@@ -752,6 +766,8 @@ class _PlansScreenState extends State<PlansScreen> {
       _calendarTasks.putIfAbsent(tomorrowKey, () => []);
       _calendarTasks[tomorrowKey]!.add(task);
     });
+    _persistDay(currentKey);
+    _persistDay(tomorrowKey);
 
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
@@ -1198,6 +1214,7 @@ class _PlansScreenState extends State<PlansScreen> {
                                   setState(() {
                                     selectedTasks[index]['completed'] = !isDone;
                                   });
+                                  _persistDay(_dateKey(_selectedDate));
                                 },
                                 child: Icon(
                                   isDone
@@ -1288,6 +1305,7 @@ class _PlansScreenState extends State<PlansScreen> {
                                     setState(() {
                                       selectedTasks.removeAt(index);
                                     });
+                                    _persistDay(_dateKey(_selectedDate));
                                   }
                                 },
                                 itemBuilder: (ctx) => [

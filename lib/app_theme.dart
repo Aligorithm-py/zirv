@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
+import 'local_store.dart';
 
 /// ZİRV — "Summit Night" tasarım sistemi.
 /// Koyu mod varsayılan; volt-lime vurgu, elektrik moru ana renk, közlü turuncu seri rengi.
@@ -9,8 +10,17 @@ class AppThemeController extends ChangeNotifier {
   ThemeMode get themeMode => _themeMode;
   bool get isDark => _themeMode == ThemeMode.dark;
 
+  /// Kayıtlı tema tercihini yükler (main içinde LocalStore.init sonrası).
+  void loadSaved() {
+    final saved = LocalStore.themeDark;
+    if (saved != null) {
+      _themeMode = saved ? ThemeMode.dark : ThemeMode.light;
+    }
+  }
+
   void toggleTheme() {
     _themeMode = isDark ? ThemeMode.light : ThemeMode.dark;
+    LocalStore.setThemeDark(isDark);
     notifyListeners();
   }
 
@@ -18,6 +28,7 @@ class AppThemeController extends ChangeNotifier {
     final next = dark ? ThemeMode.dark : ThemeMode.light;
     if (_themeMode != next) {
       _themeMode = next;
+      LocalStore.setThemeDark(dark);
       notifyListeners();
     }
   }

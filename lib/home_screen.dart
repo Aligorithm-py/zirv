@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'app_strings.dart';
 import 'app_theme.dart';
+import 'local_store.dart';
 import 'notification_service.dart';
 import 'onboarding_chat_screen.dart';
 import 'welcome_screen.dart';
@@ -30,7 +31,7 @@ class HomeScreen extends StatefulWidget {
 
 class _HomeScreenState extends State<HomeScreen> {
   final List<dynamic> _tasks = [];
-  final int _baseStreak = 0;
+  int _baseStreak = 0;
 
   bool get _hasActivePlan {
     final plan = widget.generatedPlan;
@@ -68,7 +69,12 @@ class _HomeScreenState extends State<HomeScreen> {
   @override
   void initState() {
     super.initState();
+    _baseStreak = LocalStore.streakBefore(DateTime.now());
     _initTasks();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      widget.onStatsChanged?.call(_earnedXp, _currentStreak);
+    });
   }
 
   @override
@@ -133,7 +139,23 @@ class _HomeScreenState extends State<HomeScreen> {
       }
     }
 
+    // Bugün tamamlanan görevleri geri yükle.
+    final done = LocalStore.loadHomeDone(LocalStore.dayKey(DateTime.now()));
+    for (final i in done) {
+      if (i < _tasks.length) _tasks[i]['completed'] = true;
+    }
+
     _syncTaskNotifications();
+  }
+
+  void _persistTodayProgress() {
+    final today = LocalStore.dayKey(DateTime.now());
+    final doneIdx = <int>{
+      for (int i = 0; i < _tasks.length; i++)
+        if (_tasks[i]['completed'] == true) i,
+    };
+    LocalStore.saveHomeDone(today, doneIdx);
+    LocalStore.setDayCompleted(today, _isAllCompleted);
   }
 
   void _syncTaskNotifications() {
@@ -298,6 +320,7 @@ class _HomeScreenState extends State<HomeScreen> {
     setState(() {
       _tasks[index]['completed'] = !isDone;
     });
+    _persistTodayProgress();
     widget.onStatsChanged?.call(_earnedXp, _currentStreak);
     _syncTaskNotifications();
   }
