@@ -61,8 +61,13 @@ workflows:
         script: xcode-project use-profiles
       - name: IPA derle
         script: |
+          # TestFlight'taki en yüksek build numarasının bir fazlası kullanılır,
+          # böylece yeni build her zaman en güncel olarak görünür.
+          LATEST=$(app-store-connect get-latest-testflight-build-number 6846179750 || echo 0)
+          BUILD_NUMBER=$((LATEST + 1))
+          echo "Build numarası: $BUILD_NUMBER"
           flutter build ipa --release \
-            --build-number=$PROJECT_BUILD_NUMBER \
+            --build-number=$BUILD_NUMBER \
             --export-options-plist=/Users/builder/export_options.plist
     artifacts:
       - build/ios/ipa/*.ipa
