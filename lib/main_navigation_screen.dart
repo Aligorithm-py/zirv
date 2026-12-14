@@ -70,7 +70,6 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
     }
 
     LocalStore.setStarted(true);
-    LocalStore.setLanguageCode(_language.name);
     NotificationService.scheduleComebackReminder(_language);
   }
 
@@ -80,6 +79,8 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
           _language == AppLanguage.tr ? AppLanguage.en : AppLanguage.tr;
     });
     LocalStore.setLanguageCode(_language.name);
+    // Planlanmış bildirimleri yeni dilde yeniden kur.
+    NotificationService.scheduleComebackReminder(_language);
   }
 
   void _goToPlansTab() {

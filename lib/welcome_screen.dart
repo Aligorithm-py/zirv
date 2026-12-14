@@ -335,8 +335,8 @@ class _WelcomeScreenState extends State<WelcomeScreen>
                         child: Text.rich(
                           TextSpan(
                             text: isTr
-                                ? 'Zaten hesabın var mı?  '
-                                : 'Already have an account?  ',
+                                ? 'Daha önce plan oluşturdun mu?  '
+                                : 'Already created a plan?  ',
                             style: GoogleFonts.plusJakartaSans(
                               color: Colors.white.withValues(alpha: 0.6),
                               fontSize: 14,
@@ -344,7 +344,7 @@ class _WelcomeScreenState extends State<WelcomeScreen>
                             ),
                             children: [
                               TextSpan(
-                                text: AppStrings.get(_currentLang, 'login_btn'),
+                                text: isTr ? 'Devam et' : 'Continue',
                                 style: GoogleFonts.plusJakartaSans(
                                   color: Colors.white,
                                   fontWeight: FontWeight.w800,

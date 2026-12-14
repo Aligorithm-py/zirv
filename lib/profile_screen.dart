@@ -8,6 +8,7 @@ import 'app_strings.dart';
 import 'app_theme.dart';
 import 'local_store.dart';
 import 'notification_service.dart';
+import 'welcome_screen.dart';
 
 class UserGoalItem {
   final String id;
@@ -163,6 +164,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
         oldWidget.currentDisplayName != widget.currentDisplayName ||
         oldWidget.currentBio != widget.currentBio) {
       _syncFromWidget();
+    }
+    if (oldWidget.language != widget.language) {
+      _syncGoalNotifications();
     }
   }
 
@@ -1147,8 +1151,74 @@ class _ProfileScreenState extends State<ProfileScreen> {
               _saveGoals();
             },
           ),
+          const SizedBox(height: 28),
+          Center(
+            child: TextButton.icon(
+              onPressed: () => _confirmDeleteAccount(isTr),
+              style: TextButton.styleFrom(
+                foregroundColor: Colors.redAccent,
+              ),
+              icon: const Icon(Icons.delete_forever_rounded, size: 18),
+              label: Text(
+                isTr ? 'Hesabımı ve verilerimi sil' : 'Delete my account and data',
+                style: GoogleFonts.plusJakartaSans(
+                  fontSize: 13.5,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ),
+          ),
         ],
       ),
+    );
+  }
+
+  /// Topluluk hesabını (kullanıcı adı, fotoğraf, paylaşımlar, yorumlar)
+  /// sunucudan, plan/hedef/profil verilerini cihazdan kalıcı olarak siler.
+  Future<void> _confirmDeleteAccount(bool isTr) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(isTr ? 'Hesabını sil' : 'Delete account'),
+        content: Text(isTr
+            ? 'Topluluk hesabın (kullanıcı adın, profil fotoğrafın, paylaşımların, yorumların ve desteklerin) sunucudan; planın, hedeflerin ve profil bilgilerin bu cihazdan kalıcı olarak silinecek. Bu işlem geri alınamaz.'
+            : 'Your community account (username, profile photo, posts, comments and cheers) will be permanently deleted from our server, and your plan, goals and profile will be deleted from this device. This cannot be undone.'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: Text(isTr ? 'Vazgeç' : 'Cancel'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            style: TextButton.styleFrom(foregroundColor: Colors.redAccent),
+            child: Text(isTr ? 'Kalıcı olarak sil' : 'Delete permanently'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    final messenger = ScaffoldMessenger.of(context);
+    final navigator = Navigator.of(context);
+    final hadServerAccount = await CommunityApi.hasProfile();
+    final deleted = await CommunityApi.deleteAccount();
+    if (hadServerAccount && !deleted) {
+      messenger.showSnackBar(SnackBar(
+        content: Text(isTr
+            ? 'Bağlantı kurulamadı, hesabın silinemedi. Lütfen tekrar dene.'
+            : 'Could not connect; your account was not deleted. Please try again.'),
+      ));
+      return;
+    }
+    await LocalStore.clearAll();
+    await NotificationService.cancelAll();
+    messenger.showSnackBar(SnackBar(
+      content: Text(isTr
+          ? 'Hesabın ve tüm verilerin silindi.'
+          : 'Your account and all data have been deleted.'),
+    ));
+    navigator.pushAndRemoveUntil(
+      MaterialPageRoute(builder: (_) => const WelcomeScreen()),
+      (route) => false,
     );
   }
 }

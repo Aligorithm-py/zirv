@@ -24,6 +24,7 @@ class CommunityPost {
   final bool isCurrentUser;
   final int? createdAtMs;
   final String? avatarUrl;
+  final String? authorId;
 
   CommunityPost({
     required this.id,
@@ -43,6 +44,7 @@ class CommunityPost {
     this.isCurrentUser = false,
     this.createdAtMs,
     this.avatarUrl,
+    this.authorId,
   }) : comments = comments ?? [];
 
   Map<String, dynamic> toJson() => {
@@ -63,6 +65,7 @@ class CommunityPost {
         'isCurrentUser': isCurrentUser,
         'createdAtMs': createdAtMs,
         'avatarUrl': avatarUrl,
+        'authorId': authorId,
       };
 
   factory CommunityPost.fromJson(Map<String, dynamic> j) {
@@ -114,6 +117,7 @@ class CommunityPost {
       avatarUrl: (j['avatarUrl'] is String && (j['avatarUrl'] as String).isNotEmpty)
           ? j['avatarUrl'] as String
           : null,
+      authorId: j['authorId']?.toString(),
     );
   }
 }
@@ -166,6 +170,146 @@ class _CommunityScreenState extends State<CommunityScreen> {
 
   bool _isPosting = false;
 
+  Set<String> _blockedUsers = LocalStore.blockedUsers;
+  Set<String> _reportedPosts = LocalStore.reportedPosts;
+
+  static String _handleKey(CommunityPost p) =>
+      p.handle.replaceFirst('@', '').toLowerCase();
+
+  /// Basit uygunsuz içerik filtresi (TR/EN). Sunucu tarafında şikayet ve
+  /// moderasyon ayrıca çalışır.
+  static const _bannedWords = [
+    'amk', 'aq', 'orospu', 'piç', 'sik', 'yarrak', 'göt', 'ibne', 'kahpe',
+    'pezevenk', 'gavat', 'şerefsiz', 'oç', 'fuck', 'shit', 'bitch', 'cunt',
+    'dick', 'pussy', 'whore', 'slut', 'nigger', 'nigga', 'faggot', 'retard',
+  ];
+
+  static bool _isObjectionable(String text) {
+    final words = text
+        .toLowerCase()
+        .split(RegExp(r'[^a-zA-Z0-9çğıöşüâîû]+'))
+        .where((w) => w.isNotEmpty);
+    return words.any(_bannedWords.contains);
+  }
+
+  /// İlk paylaşım/yorumdan önce topluluk kurallarını gösterir ve onay alır.
+  Future<bool> _ensureRulesAccepted(bool isTr) async {
+    if (LocalStore.communityRulesAccepted) return true;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(isTr ? 'Topluluk Kuralları' : 'Community Rules'),
+        content: SingleChildScrollView(
+          child: Text(isTr
+              ? 'ZİRV topluluğunda uygunsuz, saldırgan, nefret içeren, cinsel, şiddet içeren veya taciz edici içeriklere ve kötü niyetli kullanıcılara kesinlikle tolerans gösterilmez.\n\n• Uygunsuz içerikleri paylaşımın ⋮ menüsünden şikayet edebilir, kullanıcıları engelleyebilirsin.\n• Şikayetler 24 saat içinde incelenir; kuralları ihlal eden içerik kaldırılır ve hesabı kapatılır.\n\nDevam ederek bu kuralları ve Kullanım Koşulları\'nı (Apple Standart EULA) kabul etmiş olursun.'
+              : 'ZIRV has zero tolerance for objectionable, offensive, hateful, sexual, violent or harassing content and for abusive users.\n\n• You can report any post and block any user from the ⋮ menu on a post.\n• Reports are reviewed within 24 hours; violating content is removed and the user is banned.\n\nBy continuing you agree to these rules and the Terms of Use (Apple Standard EULA).'),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: Text(isTr ? 'Vazgeç' : 'Cancel'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: Text(isTr ? 'Kabul ediyorum' : 'I agree'),
+          ),
+        ],
+      ),
+    );
+    if (ok == true) {
+      LocalStore.setCommunityRulesAccepted(true);
+      return true;
+    }
+    return false;
+  }
+
+  Future<void> _reportPost(CommunityPost post, bool isTr) async {
+    final reasons = isTr
+        ? {'spam': 'Spam', 'abuse': 'Taciz / nefret söylemi', 'sexual': 'Cinsel içerik', 'other': 'Diğer'}
+        : {'spam': 'Spam', 'abuse': 'Harassment / hate speech', 'sexual': 'Sexual content', 'other': 'Other'};
+    final reason = await showModalBottomSheet<String>(
+      context: context,
+      builder: (ctx) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              title: Text(
+                isTr ? 'Neden şikayet ediyorsun?' : 'Why are you reporting this?',
+                style: const TextStyle(fontWeight: FontWeight.w800),
+              ),
+            ),
+            for (final e in reasons.entries)
+              ListTile(
+                title: Text(e.value),
+                onTap: () => Navigator.pop(ctx, e.key),
+              ),
+          ],
+        ),
+      ),
+    );
+    if (reason == null || !mounted) return;
+    setState(() => _reportedPosts = {..._reportedPosts, post.id});
+    LocalStore.setReportedPosts(_reportedPosts);
+    if (_isRemote(post.id)) CommunityApi.reportPost(post.id, reason);
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+      content: Text(isTr
+          ? 'Şikayetin alındı. Paylaşım akışından kaldırıldı; 24 saat içinde incelenecek.'
+          : 'Thanks for reporting. The post was removed from your feed and will be reviewed within 24 hours.'),
+    ));
+  }
+
+  Future<void> _blockUser(CommunityPost post, bool isTr) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(isTr ? 'Kullanıcıyı engelle' : 'Block user'),
+        content: Text(isTr
+            ? '${post.author} (${post.handle}) adlı kullanıcının paylaşımlarını ve yorumlarını artık görmeyeceksin.'
+            : 'You will no longer see posts or comments from ${post.author} (${post.handle}).'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: Text(isTr ? 'Vazgeç' : 'Cancel'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: Text(isTr ? 'Engelle' : 'Block'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    final key = _handleKey(post);
+    setState(() {
+      _blockedUsers = {..._blockedUsers, key};
+      for (final p in _posts) {
+        p.comments.removeWhere(
+            (c) => c.author == post.author);
+      }
+    });
+    LocalStore.setBlockedUsers(_blockedUsers);
+    if (post.authorId != null) CommunityApi.blockUser(post.authorId!);
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+      content: Text(isTr
+          ? '${post.author} engellendi.'
+          : '${post.author} has been blocked.'),
+    ));
+  }
+
+  Future<void> _unblockAll(bool isTr) async {
+    setState(() => _blockedUsers = {});
+    LocalStore.setBlockedUsers(_blockedUsers);
+    await CommunityApi.unblockAll();
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+      content: Text(isTr
+          ? 'Tüm engellemeler kaldırıldı.'
+          : 'All blocked users have been unblocked.'),
+    ));
+    await _refreshFeed();
+  }
+
   @override
   void initState() {
     super.initState();
@@ -194,6 +338,8 @@ class _CommunityScreenState extends State<CommunityScreen> {
       final created = DateTime.tryParse('${r['created_at']}');
       final comments = (r['comments'] is List ? r['comments'] as List : [])
           .whereType<Map>()
+          .where((c) => !_blockedUsers
+              .contains('${c['username'] ?? ''}'.toLowerCase()))
           .map((c) {
         final t = DateTime.tryParse('${c['created_at']}');
         return {
@@ -218,6 +364,7 @@ class _CommunityScreenState extends State<CommunityScreen> {
         'isCurrentUser': r['author_id'] == CommunityApi.userId,
         'createdAtMs': created?.millisecondsSinceEpoch,
         'avatarUrl': r['avatar_url'],
+        'authorId': r['author_id'],
       });
     }).toList();
     remote.sort((a, b) => (b.createdAtMs ?? 0).compareTo(a.createdAtMs ?? 0));
@@ -345,11 +492,17 @@ class _CommunityScreenState extends State<CommunityScreen> {
   }
 
   List<CommunityPost> get _filteredPosts {
-    if (_selectedFilterIndex == 0) return _posts;
+    final visible = _posts
+        .where((p) =>
+            p.isCurrentUser ||
+            (!_blockedUsers.contains(_handleKey(p)) &&
+                !_reportedPosts.contains(p.id)))
+        .toList();
+    if (_selectedFilterIndex == 0) return visible;
     final tagFilter = _selectedFilterIndex == 1
         ? 'Hedefim'
         : (_selectedFilterIndex == 2 ? 'Seri & XP' : 'Odak');
-    return _posts.where((p) => p.goalTagTr == tagFilter).toList();
+    return visible.where((p) => p.goalTagTr == tagFilter).toList();
   }
 
   void _openCreatePostSheet(bool isTr, BecomePalette palette) {
@@ -460,6 +613,15 @@ class _CommunityScreenState extends State<CommunityScreen> {
                         final text = controller.text.trim();
                         if (text.isEmpty || _isPosting) return;
                         final messenger = ScaffoldMessenger.of(context);
+                        if (_isObjectionable(text)) {
+                          messenger.showSnackBar(SnackBar(
+                            content: Text(isTr
+                                ? 'Paylaşımın topluluk kurallarına aykırı ifadeler içeriyor.'
+                                : 'Your post contains language that violates the community rules.'),
+                          ));
+                          return;
+                        }
+                        if (!await _ensureRulesAccepted(isTr)) return;
                         _isPosting = true;
                         final err = await _ensureProfile(isTr);
                         bool ok = false;
@@ -643,9 +805,19 @@ class _CommunityScreenState extends State<CommunityScreen> {
                           ),
                         ),
                         icon: const Icon(Icons.send_rounded, size: 18),
-                        onPressed: () {
+                        onPressed: () async {
                           final txt = commentController.text.trim();
                           if (txt.isEmpty) return;
+                          if (_isObjectionable(txt)) {
+                            ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+                              content: Text(isTr
+                                  ? 'Yorumun topluluk kurallarına aykırı ifadeler içeriyor.'
+                                  : 'Your note contains language that violates the community rules.'),
+                            ));
+                            return;
+                          }
+                          if (!await _ensureRulesAccepted(isTr)) return;
+                          if (!mounted) return;
                           final safeName = widget.currentUserName ?? 'Sen';
                           final displayName = safeName == 'Sen'
                               ? (isTr ? 'Sen' : 'You')
@@ -738,7 +910,27 @@ class _CommunityScreenState extends State<CommunityScreen> {
       ),
       body: Column(
         children: [
-          SampleDataBanner(isTr: isTr),
+          SampleDataBanner(
+            isTr: isTr,
+            trText:
+                'Gerçek kullanıcı paylaşımları üstte, ÖRNEK paylaşımlar altta. Uygunsuz içeriği ⋮ menüsünden şikayet edebilir, kullanıcıları engelleyebilirsin.',
+            enText:
+                'Real member posts are on top, SAMPLE posts below. Use the ⋮ menu to report a post or block a user.',
+          ),
+          if (_blockedUsers.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: TextButton.icon(
+                  onPressed: () => _unblockAll(isTr),
+                  icon: const Icon(Icons.block_rounded, size: 16),
+                  label: Text(isTr
+                      ? '${_blockedUsers.length} engellenen kullanıcı • Engeli kaldır'
+                      : '${_blockedUsers.length} blocked • Unblock all'),
+                ),
+              ),
+            ),
           SizedBox(
             height: 44,
             child: ListView.separated(
@@ -875,6 +1067,33 @@ class _CommunityScreenState extends State<CommunityScreen> {
                               ),
                             ),
                           ),
+                          if (!post.isCurrentUser)
+                            PopupMenuButton<String>(
+                              tooltip: isTr ? 'Seçenekler' : 'Options',
+                              icon: Icon(
+                                Icons.more_vert_rounded,
+                                size: 20,
+                                color: palette.textSecondary,
+                              ),
+                              onSelected: (v) {
+                                if (v == 'report') _reportPost(post, isTr);
+                                if (v == 'block') _blockUser(post, isTr);
+                              },
+                              itemBuilder: (_) => [
+                                PopupMenuItem(
+                                  value: 'report',
+                                  child: Text(isTr
+                                      ? 'Paylaşımı şikayet et'
+                                      : 'Report post'),
+                                ),
+                                PopupMenuItem(
+                                  value: 'block',
+                                  child: Text(isTr
+                                      ? 'Kullanıcıyı engelle'
+                                      : 'Block user'),
+                                ),
+                              ],
+                            ),
                         ],
                       ),
                       const SizedBox(height: 10),

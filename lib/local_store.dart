@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:ui' show PlatformDispatcher;
 import 'package:shared_preferences/shared_preferences.dart';
 
 /// ZİRV'in cihaz üzerindeki kalıcı verisi.
@@ -64,7 +65,46 @@ class LocalStore {
   static bool get hasStarted => _prefs?.getBool(_kStarted) ?? false;
   static void setStarted(bool v) => _prefs?.setBool(_kStarted, v);
 
-  static String? get languageCode => _prefs?.getString(_kLang);
+  /// Cihazın dili: Türkçe ise 'tr', diğer tüm dillerde 'en'.
+  static String get deviceLanguageCode {
+    try {
+      final code =
+          PlatformDispatcher.instance.locale.languageCode.toLowerCase();
+      return code == 'tr' ? 'tr' : 'en';
+    } catch (_) {
+      return 'tr';
+    }
+  }
+
+  /// Kullanıcı uygulama içinden dil seçmediyse cihaz dili kullanılır.
+  static String get languageCode =>
+      _prefs?.getString(_kLang) ?? deviceLanguageCode;
+
+  /// Hesap silindiğinde cihazdaki tüm ZİRV verisini temizler.
+  static Future<void> clearAll() async {
+    await _prefs?.clear();
+  }
+
+  // ---------- topluluk: kurallar, engellenenler, şikayet edilenler ----------
+  static const String _kRulesOk = 'zirv_community_rules_ok_v1';
+  static const String _kBlocked = 'zirv_blocked_users_v1';
+  static const String _kReported = 'zirv_reported_posts_v1';
+
+  static bool get communityRulesAccepted =>
+      _prefs?.getBool(_kRulesOk) ?? false;
+  static void setCommunityRulesAccepted(bool v) =>
+      _prefs?.setBool(_kRulesOk, v);
+
+  /// Engellenen kullanıcıların @kullanıcı adları (küçük harf, @ olmadan).
+  static Set<String> get blockedUsers =>
+      (_prefs?.getStringList(_kBlocked) ?? const <String>[]).toSet();
+  static void setBlockedUsers(Set<String> v) =>
+      _prefs?.setStringList(_kBlocked, v.toList());
+
+  static Set<String> get reportedPosts =>
+      (_prefs?.getStringList(_kReported) ?? const <String>[]).toSet();
+  static void setReportedPosts(Set<String> v) =>
+      _prefs?.setStringList(_kReported, v.toList());
   static void setLanguageCode(String code) => _prefs?.setString(_kLang, code);
 
   static bool? get themeDark => _prefs?.getBool(_kThemeDark);

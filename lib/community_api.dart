@@ -292,6 +292,70 @@ class CommunityApi {
     }
   }
 
+  // ───────── Moderasyon ─────────
+
+  /// Paylaşımı şikayet eder. Aynı paylaşım iki kez şikayet edilirse de başarılı sayılır.
+  static Future<bool> reportPost(String postId, String reason) => _insert(
+      'post_reports', {'post_id': postId, 'reason': reason},
+      okOnConflict: true);
+
+  /// Paylaşımın sahibini engeller.
+  static Future<bool> blockUser(String userIdToBlock) => _insert(
+      'user_blocks', {'blocked_id': userIdToBlock},
+      okOnConflict: true);
+
+  /// Bu cihazın tüm engellemelerini kaldırır.
+  static Future<bool> unblockAll() async {
+    if (!await ensureSession() || userId == null) return false;
+    try {
+      final r = await http
+          .delete(
+            Uri.parse('$_base/rest/v1/user_blocks?blocker_id=eq.$userId'),
+            headers: _authHeaders,
+          )
+          .timeout(_timeout);
+      return r.statusCode < 300;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  // ───────── Hesap silme ─────────
+
+  /// Topluluk hesabını ve sunucudaki tüm verisini (profil, fotoğraf,
+  /// paylaşımlar, yorumlar, destekler) kalıcı olarak siler.
+  static Future<bool> deleteAccount() async {
+    if (!await ensureSession() || userId == null) return false;
+    try {
+      // Profil fotoğrafı Storage API ile silinir (yoksa sorun değil).
+      await http
+          .delete(
+            Uri.parse('$_base/storage/v1/object/avatars/$userId.jpg'),
+            headers: _authHeaders,
+          )
+          .timeout(_timeout);
+      final r = await http
+          .post(
+            Uri.parse('$_base/rest/v1/rpc/delete_my_account'),
+            headers: _authHeaders,
+            body: jsonEncode({}),
+          )
+          .timeout(_timeout);
+      if (r.statusCode >= 300) return false;
+      final prefs = await SharedPreferences.getInstance();
+      for (final k in [_kAccess, _kRefresh, _kExpires, _kUserId]) {
+        await prefs.remove(k);
+      }
+      _access = null;
+      _refresh = null;
+      _expiresAtMs = 0;
+      userId = null;
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
   // ───────── Arena ─────────
 
   static Future<List<Map<String, dynamic>>?> fetchLeaderboard() async {

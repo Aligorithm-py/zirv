@@ -36,11 +36,7 @@ class NotificationService {
     if (_initialized) return;
 
     tz.initializeTimeZones();
-    try {
-      tz.setLocalLocation(tz.getLocation('Europe/Istanbul'));
-    } catch (_) {
-      tz.setLocalLocation(tz.UTC);
-    }
+    tz.setLocalLocation(_deviceLocation());
 
     const androidSettings =
         AndroidInitializationSettings('@mipmap/ic_launcher');
@@ -485,6 +481,37 @@ class NotificationService {
             UILocalNotificationDateInterpretation.absoluteTime,
       );
     } catch (_) {}
+  }
+
+  /// Planlanmış tüm bildirimleri iptal eder (hesap silindiğinde).
+  static Future<void> cancelAll() async {
+    if (kIsWeb) return;
+    try {
+      await _plugin.cancelAll();
+    } catch (_) {}
+  }
+
+  /// Cihazın saat dilimine karşılık gelen konumu bulur. Bildirimler
+  /// kullanıcının kendi yerel saatinde (09:00, 20:30 vb.) gelir.
+  static tz.Location _deviceLocation() {
+    try {
+      final now = DateTime.now();
+      final offsetMs = now.timeZoneOffset.inMilliseconds;
+      final nowMs = now.toUtc().millisecondsSinceEpoch;
+      const preferred = [
+        'Europe/Istanbul', 'Europe/London', 'America/New_York',
+        'America/Los_Angeles', 'America/Chicago', 'America/Denver',
+        'Europe/Berlin', 'Europe/Paris', 'Asia/Tokyo', 'Australia/Sydney',
+      ];
+      for (final name in preferred) {
+        final loc = tz.getLocation(name);
+        if (loc.timeZone(nowMs).offset == offsetMs) return loc;
+      }
+      for (final loc in tz.timeZoneDatabase.locations.values) {
+        if (loc.timeZone(nowMs).offset == offsetMs) return loc;
+      }
+    } catch (_) {}
+    return tz.UTC;
   }
 
   static tz.TZDateTime _nextInstanceOfWeekdayAndTime({
